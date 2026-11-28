@@ -2327,6 +2327,7 @@ fn placeholders_gone(first: usize, end: usize) {
 /// The runtime gave the title memory at `[at, at + len)`, allocated or
 /// committed: what was known of holes there is asked again.
 pub fn title_memory_allocated(at: usize, len: usize) {
+    holes_changed(at, len);
     if len == 0 || !known_holes() {
         return;
     }
@@ -2986,7 +2987,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     for block in unsure {
         // One question for the blocks of a region.
         if block >= uncommitted_until {
-            uncommitted_until = uncommitted_end(block);
+            uncommitted_until = uncommitted_end_known(block);
             #[cfg(feature = "diagnostics")]
             tally(9, 1);
         }
@@ -3536,6 +3537,67 @@ fn protect_here_as(g: &Guards, from: usize, to: usize, clean: bool) {
     }
 }
 
+/// Uncommitted blocks found by [`uncommitted_end`] on the refresh path:
+/// block -> (end of its region in blocks, when it was asked, ms). Under Wine
+/// a `VirtualQuery` takes the process's virtual-memory lock and walks the
+/// region's pages one by one (the region after a hole can be large): ~11,500
+/// a frame here, ~55 ms of the helpers' time (run 190), most of it waiting on
+/// that lock while other threads map, unmap or protect. An entry goes when
+/// the runtime tells of a change to its blocks (allocated, remapped,
+/// unmapped, freed, split: [`holes_changed`]) and after
+/// `VICTORY_HOLE_CACHE_MS` (250) in any case, for a commit the runtime does
+/// not see. Idea and measurements shared by a community member (cache a
+/// 64 KiB slot's answer, drop it on your own memory hooks).
+/// `VICTORY_HOLE_CACHE_MS=0`: asked every time, as before.
+static HOLES_KNOWN: Mutex<std::collections::BTreeMap<usize, (usize, u64)>> = Mutex::new(std::collections::BTreeMap::new());
+
+fn hole_cache_ms() -> u64 {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| std::env::var("VICTORY_HOLE_CACHE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(250))
+}
+
+/// The runtime changed title memory `[at, at + len)`: what [`HOLES_KNOWN`]
+/// says of its blocks is forgotten.
+fn holes_changed(at: usize, len: usize) {
+    if hole_cache_ms() == 0 {
+        return;
+    }
+    let (first, last) = (at / BLOCK, at.saturating_add(len.max(1)).div_ceil(BLOCK));
+    let mut known = HOLES_KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    // An entry that begins before `first` may reach into the range.
+    let reach: Vec<usize> = known.range(..first).next_back().filter(|(_, e)| e.0 > first).map(|(&b, _)| b).into_iter().collect();
+    for b in reach {
+        known.remove(&b);
+    }
+    let inside: Vec<usize> = known.range(first..last).map(|(&b, _)| b).collect();
+    for b in inside {
+        known.remove(&b);
+    }
+}
+
+/// [`uncommitted_end`] for the refresh path, answered from [`HOLES_KNOWN`]
+/// while the answer stands.
+fn uncommitted_end_known(block: usize) -> usize {
+    let ms = hole_cache_ms();
+    if ms == 0 {
+        return uncommitted_end(block);
+    }
+    let now = crate::host::now_ms();
+    {
+        let known = HOLES_KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(end, at)) = known.get(&block)
+            && now.saturating_sub(at) < ms
+        {
+            return end;
+        }
+    }
+    let end = uncommitted_end(block);
+    if end > block {
+        HOLES_KNOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(block, (end, now));
+    }
+    end
+}
+
 /// The end (exclusive) of the whole uncommitted blocks starting at `block`.
 fn uncommitted_end(block: usize) -> usize {
     use windows_sys::Win32::System::Memory::{
@@ -3805,6 +3867,7 @@ pub(crate) fn views_mapped(section: usize, offset: u64, len: usize) {
 /// ([`views_mapped`]). What is guarded of its pages at other views is opened,
 /// and not guarded again before the change is done ([`Remapping`]).
 pub fn title_memory_splitting(at: usize, len: usize) {
+    holes_changed(at, len);
     let others: Vec<usize> = elsewhere(at, len).into_iter().flat_map(|(_, others)| others).collect();
     if others.is_empty() {
         return;
@@ -4039,6 +4102,7 @@ pub fn title_memory_reading_now() -> Option<Reading> {
 /// neither guarded nor writable) and a kernel read into it fail, so the
 /// write access is given back.
 pub fn title_memory_remapped(at: usize, len: usize) {
+    holes_changed(at, len);
     crate::texback::remapped(at, len);
     open(&title_memory_changed(at, len), at, at.saturating_add(len));
 }
@@ -4049,6 +4113,7 @@ pub fn title_memory_remapped(at: usize, len: usize) {
 /// before the unmapping would leave the address guarded, clean and known by
 /// its bits ([`PUBLISHED`]) with no view behind it.
 pub fn title_memory_unmapping(at: usize, len: usize) {
+    holes_changed(at, len);
     crate::texback::remapped(at, len);
     forget_views(at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
     let mut g = title_memory_changed(at, len);
@@ -4074,6 +4139,7 @@ pub fn title_memory_unmapping(at: usize, len: usize) {
 /// was noted of its blocks (guarded, clean, absent) would be taken for true
 /// of the next memory at the address.
 pub fn title_memory_freed(at: usize, len: usize) {
+    holes_changed(at, len);
     crate::shadow::write_combined_freed(at, len);
     if len != 0 {
         forget_views(at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
