@@ -96,7 +96,13 @@ For 4 GB VRAM GPUs or low-memory systems:
 | `Play-VIctory.cmd` | NVIDIA + AMD, 8 GB+ | 6, 7 on; 1, 5 opt-in | Safe default for all GPUs |
 | `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 1, 5, 6, 7 all on | Maximum performance; all ports from top community forks |
 | `Play-VIctory-4GB.cmd` | 4 GB VRAM | 6, 7 on; 1, 5 off | Series S profile, reduced card buffers |
+| `Play-VIctory-RTX5070Ti.cmd` | NVIDIA 16 GB (RTX 5070 Ti) | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming |
 | `scripts\play.ps1` | Diagnostics | 6, 7 on; `-Safe` disables | Full logging; `-RayTracing` for RT |
+
+Each `Play-VIctory*.cmd` launcher writes the session's log to
+`logs\session-<date>-<time>.log` beside it (the newest 20 are kept) and says
+where at startup; set `VICTORY_LOG_FILE` to log somewhere else. Attach that
+file when reporting a problem.
 
 ### Diagnostics & Pre-warming
 

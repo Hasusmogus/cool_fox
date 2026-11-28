@@ -64,5 +64,14 @@ if not defined VICTORY_POKE set "VICTORY_POKE=b99f876b74d4a77f@71b6330:1"
 if not defined VICTORY_LOG if not defined RUST_LOG set "VICTORY_LOG=warn"
 rem Series X, not S: on an 8 GB card series-s drops the head/skin meshes (faces
 rem render as eyes and teeth only); series-x renders them. Verified 2026-11-26.
+rem Every session logs to logs\session-<date>-<time>.log beside this launcher
+rem (the newest 20 are kept), so a run can be looked at after the window is
+rem closed. Set VICTORY_LOG_FILE yourself to log elsewhere.
+if not defined VICTORY_LOG_FILE (
+  if not exist "%~dp0logs" mkdir "%~dp0logs"
+  for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "VICTORY_LOG_FILE=%~dp0logs\session-%%t.log"
+  powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0logs' -Filter 'session-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 19 | Remove-Item -Force"
+)
+echo Logging to "%VICTORY_LOG_FILE%"
 "%runner%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-x --execute
 exit /b %errorlevel%
