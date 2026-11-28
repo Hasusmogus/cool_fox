@@ -62,6 +62,8 @@ fn build() -> [u8; 32] {
         for name in [
             "VICTORY_WAVE_WIDE",
             "VICTORY_WAVE_WIDE_ONLY",
+            "VICTORY_PAIR_MEET",
+            "VICTORY_PAIR_MEET_SKIP",
             "VICTORY_WAVE_DEEP_SKIPS",
             "VICTORY_WAVE_OWN_BITS",
             "VICTORY_WAVE_LOCAL",
