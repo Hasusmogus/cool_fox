@@ -116,6 +116,18 @@ if (( $(ulimit -He) <= 20 )); then
     echo "  sudo usermod -aG gamemode $USER   (then log in again)" >&2
 fi
 
+# NVIDIA cards of 10 GB or less: textures the title fills leave out their largest level
+# (VICTORY_TEXTURE_DROP_MIPS=1: 2D, 512 texels and up), each about a quarter of the bytes. RTX 5060
+# 8 GB prologue: the oldest due texture waited 8 frames instead of 55, 1.1 GB of textures alive
+# instead of 0.8; at 1080p the largest level of a texture is seldom what is seen.
+if [[ -e /proc/driver/nvidia/version ]]; then
+    card_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
+    if [[ ${card_mb:-0} -gt 0 && $card_mb -le 10240 ]]; then
+        : "${VICTORY_TEXTURE_DROP_MIPS:=1}"
+        export VICTORY_TEXTURE_DROP_MIPS
+    fi
+fi
+
 args=(run "$(win "$title")" --console "${VICTORY_CONSOLE:-series-x}" --execute)
 if [[ ${VICTORY_WINE:-0} != 1 ]] && command -v umu-run >/dev/null; then
     # A GE-Proton whose wineserver keeps views in a tree (docs/linux.md): with
