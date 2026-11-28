@@ -270,6 +270,12 @@ impl Shader {
     }
 }
 
+/// [`translate`]'s outcome alone (nothing kept).
+#[cfg(windows)]
+pub(crate) fn translate_check(container: &[u8]) -> Result<(), String> {
+    translate(container).map(|_| ())
+}
+
 /// [`translate`]'s outcome, for tests that look at real programs.
 #[cfg(all(windows, test))]
 pub(crate) fn translate_for_test(container: &[u8]) -> Result<(), String> {

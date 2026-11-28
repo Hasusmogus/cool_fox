@@ -422,13 +422,19 @@ fn title_bytes(at: u64, len: u64) -> Option<Vec<u8>> {
 /// repository), so that the formats can be read.
 #[cfg(windows)]
 fn dump_parts(slot: usize, call: u32, words: &[u64]) {
+    if call > 16 {
+        return;
+    }
+    dump_parts_always(slot, call, words);
+}
+
+/// [`dump_parts`] for any call number.
+#[cfg(windows)]
+fn dump_parts_always(slot: usize, call: u32, words: &[u64]) {
     static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     let Some(dir) = DIR.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_PARTS").map(Into::into)) else {
         return;
     };
-    if call > 16 {
-        return;
-    }
     let _ = std::fs::create_dir_all(dir);
     let mut index = String::new();
     for (n, w) in words.iter().enumerate() {
@@ -436,6 +442,10 @@ fn dump_parts(slot: usize, call: u32, words: &[u64]) {
 "));
     }
     let _ = std::fs::write(dir.join(format!("{slot:#x}-{call}-words.txt")), index);
+    // Word 0: the root signature, ours: its serialized form.
+    if let Some(blob) = words.first().and_then(|&w| crate::root::blob_of(w as This)) {
+        let _ = std::fs::write(dir.join(format!("{slot:#x}-{call}-root.bin")), blob);
+    }
     // A pointer followed by a plausible size: the part it names.
     for n in 1..words.len().saturating_sub(1) {
         let (at, len) = (words[n], words[n + 1]);
@@ -444,6 +454,34 @@ fn dump_parts(slot: usize, call: u32, words: &[u64]) {
         {
             let _ = std::fs::write(dir.join(format!("{slot:#x}-{call}-{n}.bin")), bytes);
         }
+    }
+}
+
+/// With `VICTORY_PIPELINE_PARTS`: the first 32 0x218 calls whose package
+/// does not translate, their parts (as [`dump_parts`] writes them, by
+/// call number) and why, in `0x218-<call>-why.txt` (for working out the
+/// root layout those packages leave out).
+#[cfg(windows)]
+fn dump_untranslated(call: u32, words: &[u64]) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static FOUND: AtomicU32 = AtomicU32::new(0);
+    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let Some(dir) = DIR.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_PARTS").map(Into::into)) else {
+        return;
+    };
+    if call <= 16 || FOUND.load(Ordering::Relaxed) >= 32 {
+        return;
+    }
+    let Ok(package) = fspx_package(words) else {
+        return;
+    };
+    let container = victory_shader::dxbc::build(&[(victory_shader::FourCC::ACCC, &package)]);
+    if let Err(why) = crate::pipeline::translate_check(&container) {
+        if FOUND.fetch_add(1, Ordering::Relaxed) >= 32 {
+            return;
+        }
+        dump_parts_always(0x218, call, words);
+        let _ = std::fs::write(dir.join(format!("0x218-{call}-why.txt")), why);
     }
 }
 
@@ -478,6 +516,9 @@ extern "system" fn fspx_compute(this: This, desc: *const u8, iid: *const Iid, ou
     // before this method was.
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *OFF.get_or_init(|| std::env::var_os("VICTORY_FSPX_COMPUTE").is_none_or(|v| v != "1")) {
+        if let Some(words) = &words {
+            dump_untranslated(call, words);
+        }
         return unknown_pipeline::<0x218>(this, desc, iid, out);
     }
     let Some(words) = words else {
