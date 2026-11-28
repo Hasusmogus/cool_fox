@@ -124,7 +124,12 @@ fi
 # As victory-linux-nvidia leaves out (VICTORY_LEAVE_OUT there; set it empty to run them): the heat
 # haze's in-scatter (731a39171b568298) and the water's tiled light (5dc3b25986622949,
 # 6f225b641c5b0708), which on 32-lane cards leaves dark blocks on the water and costs the card.
-VICTORY_LEAVE_OUT=${VICTORY_LEAVE_OUT-731a39171b568298,5dc3b25986622949,6f225b641c5b0708}
+# Also hair_resolve:CS_GenBlurArgs (92c12c7a7d607a9a): the list of hair tiles it compacts for the
+# hair's blur comes out wrong on 32-lane cards (its wave64 ballot, prefix sum and first-lane read
+# span both host halves), and the blur then lands on stale tiles: hard-edged rectangles across
+# heads, hair drawn over eyes (1-2 captures in 10). Left out, its arguments stay as reset (no
+# blur): no rectangle in 20 captures and the hair looks right (RTX 5060 prologue).
+VICTORY_LEAVE_OUT=${VICTORY_LEAVE_OUT-731a39171b568298,5dc3b25986622949,6f225b641c5b0708,92c12c7a7d607a9a}
 if [[ -n $VICTORY_LEAVE_OUT && -e /proc/driver/nvidia/version ]]; then
     export VICTORY_SKIP_PIPELINES=${VICTORY_SKIP_PIPELINES:+$VICTORY_SKIP_PIPELINES,}$VICTORY_LEAVE_OUT
 fi
