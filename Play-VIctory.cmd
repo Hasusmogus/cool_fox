@@ -4,8 +4,18 @@ if not "%~1"=="" if /i not "%~1"=="pareto-residency" (
   echo Usage: Play-VIctory.cmd pareto-residency 1>&2
   exit /b 2
 )
+rem The title's folder: VICTORY_GAME_DIR, else game_dir in victory.toml.
+set "_cfg_game_dir="
+if not defined VICTORY_GAME_DIR if exist "%~dp0victory.toml" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%~dp0victory.toml") do (
+    for /f "tokens=1" %%K in ("%%A") do if /i "%%K"=="game_dir" (
+      for /f "tokens=* delims= " %%V in ("%%B") do set "_cfg_game_dir=%%~V"
+    )
+  )
+)
+if defined _cfg_game_dir set "VICTORY_GAME_DIR=%_cfg_game_dir:'=%"
 if not defined VICTORY_GAME_DIR (
-  echo Set VICTORY_GAME_DIR to the folder containing your title executable. 1>&2
+  echo Set VICTORY_GAME_DIR or game_dir in victory.toml to the folder containing your title executable. 1>&2
   exit /b 2
 )
 if not exist "%VICTORY_GAME_DIR%\game_scarlett_master.exe" (
