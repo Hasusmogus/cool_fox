@@ -43,5 +43,14 @@ set "VICTORY_CARD_BUFFERS_MB=256"
 set "VICTORY_D3D12_BACKGROUND=0"
 if not defined VICTORY_LOG set "VICTORY_LOG=warn"
 
+rem Every session logs to logs\session-<date>-<time>.log beside this launcher
+rem (the newest 20 are kept), so a run can be looked at after the window is
+rem closed. Set VICTORY_LOG_FILE yourself to log elsewhere.
+if not defined VICTORY_LOG_FILE (
+  if not exist "%~dp0logs" mkdir "%~dp0logs"
+  for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "VICTORY_LOG_FILE=%~dp0logs\session-%%t.log"
+  powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0logs' -Filter 'session-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 19 | Remove-Item -Force"
+)
+echo Logging to "%VICTORY_LOG_FILE%"
 "%runner%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-s --execute
 exit /b %errorlevel%
