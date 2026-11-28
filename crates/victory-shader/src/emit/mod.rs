@@ -537,6 +537,29 @@ pub fn wave_wide_only(hash: &str) -> bool {
     .any(|candidate| candidate.eq_ignore_ascii_case(hash))
 }
 
+/// Programs that keep the forms they had without pair meetings by default: under them
+/// `compute_graph_ops:CS_FormulaOperation` (0aa7934094794dbf) gave the face rig wrong
+/// results (Lucia's eyes glowed and her mouth twisted in the prologue's close-ups; bisected
+/// over the 80 programs whose form changed, 2026-11-28). Why is not known yet.
+const PAIR_SKIP_DEFAULT: &str = "0aa7934094794dbf";
+
+/// Whether the shader this thread translates ([`with_shader`]) is one of the container
+/// hashes in `VICTORY_PAIR_MEET_SKIP` (comma-separated; unset: [`PAIR_SKIP_DEFAULT`];
+/// `none`: no program): it keeps the forms it had without pair meetings by default
+/// ([`pair_meetings`]). Part of the translation: the shader cache keys on it.
+fn pair_skipped() -> bool {
+    static SKIP: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let skip = SKIP.get_or_init(|| {
+        std::env::var("VICTORY_PAIR_MEET_SKIP")
+            .unwrap_or_else(|_| PAIR_SKIP_DEFAULT.to_owned())
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .collect()
+    });
+    !skip.is_empty() && SHADER.with_borrow(|hash| skip.iter().any(|s| s.eq_ignore_ascii_case(hash)))
+}
+
 /// Runs the translation of the shader `hash` (16 hex digits) on this thread with its own
 /// wave-wide policy ([`wave_wide_only`]), its hash in front of the `VICTORY_WAVE_WHY` lines.
 pub fn with_shader<T>(hash: &str, translate: impl FnOnce() -> T) -> T {
@@ -795,7 +818,19 @@ fn emit_forms(
                 // Still stopped where not every lane runs: the per-lane branches around
                 // those places taken as the console takes them, by the whole wave at once
                 // ([`widen`]), at two group barriers per such branch.
-                if wide_on || driver_loop || defrag {
+                // A group of several whole console waves takes this form whether or not
+                // the wide forms are on ([`pair_meetings`]): each console wave's two host
+                // waves meet only each other, so the waves of a group may branch apart.
+                // Exact, where the next form is the approximate one of local waves (half-
+                // tile bands on characters, #95). From dfmbrollins' 17329faa, which the
+                // merge of victory-linux-nvidia left without its call.
+                let multi = native.wave64
+                    && lower::host_max_wave() == 32
+                    && matches!(native.io, crate::native::StageIo::Cs(cs)
+                        if (128..=1024).contains(&cs.threads.iter().product::<u32>())
+                            && cs.threads.iter().product::<u32>() % 64 == 0);
+                let pair_default = multi && pair_meetings() && !pair_skipped();
+                if wide_on || driver_loop || defrag || pair_default {
                     let bases = [
                         deep.as_ref().map(|f| &f.0),
                         forms[1].1.as_ref().map(|f| &f.0),
@@ -803,10 +838,7 @@ fn emit_forms(
                         Some(p),
                     ];
                     if let Some(base) = bases.into_iter().flatten().next() {
-                        let paired = wide_on && native.wave64 && lower::host_max_wave() == 32
-                            && matches!(native.io, crate::native::StageIo::Cs(cs)
-                                if (128..=1024).contains(&cs.threads.iter().product::<u32>())
-                                    && cs.threads.iter().product::<u32>() % 64 == 0);
+                        let paired = (wide_on || pair_default) && multi;
                         let again = if defrag || paired {
                             lower::with_half_meets(|| widen(c, native, base, why, driver_loop))
                         } else {

@@ -75,6 +75,7 @@ fn build() -> [u8; 32] {
             "VICTORY_BVH_FENCES",
             "VICTORY_BVH_BOUNDS",
             "VICTORY_PAIR_MEET",
+            "VICTORY_PAIR_MEET_SKIP",
             "VICTORY_PAIR_SLOTS",
             "VICTORY_THREAD_TICKET",
             "VICTORY_WATER_TILE_SLOTS",
