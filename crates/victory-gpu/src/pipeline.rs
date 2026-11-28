@@ -707,6 +707,18 @@ pub(crate) extern "system" fn create_compute(
     )
 }
 
+/// A compute pipeline from a whole shader container the layer made itself
+/// (`device::fspx_compute`), shared like a title's container.
+pub(crate) fn create_compute_container(bytes: &[u8], iid: *const Iid, out: *mut This) -> HRESULT {
+    hand_out(
+        vec![shader("compute", bytes)],
+        #[cfg(windows)]
+        None,
+        iid,
+        out,
+    )
+}
+
 /// Device method 0x1f0: the plain compute description plus console
 /// extensions `(desc, extension count, extensions, iid, out)`.
 /// shortcut: the extensions (console shader settings) are ignored, as is
