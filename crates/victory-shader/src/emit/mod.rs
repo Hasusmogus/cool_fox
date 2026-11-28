@@ -602,7 +602,10 @@ fn emit_forms(
             [0x58, 0x1d, 0xab, 0x2c, 0xd8, 0xbc, 0xf2, 0x2e, 0x5c, 0x96, 0x4b, 0x98, 0xe9, 0x03, 0x48, 0xd1]
                 | [0x24, 0x31, 0xbb, 0xe7, 0xdc, 0x15, 0x4a, 0xd7, 0x59, 0xd2, 0x0b, 0xc9, 0x54, 0x82, 0x9c, 0x1c]
         );
-    let wide_on = wide_option.as_ref().map_or(scene_kernel, |v| v == "1");
+    // `VICTORY_WAVE_WIDE=last`: the switch's defaults as when it is unset, and the wave-wide
+    // form tried once more after every other form has left a program refused (below).
+    let last = wide_option.as_ref().is_some_and(|v| v == "last");
+    let wide_on = wide_option.as_ref().filter(|v| *v != "last").map_or(scene_kernel, |v| v == "1");
     // A console wave64 compute program on a host of 32-lane waves that
     // still needs 64 lanes, or whose cross-lane code sits where not every
     // lane runs: once more with its early-outs left out
@@ -727,6 +730,7 @@ fn emit_forms(
             );
         let wide_on = wide_option
             .as_ref()
+            .filter(|v| *v != "last")
             .map_or_else(|| scene_kernel || WIDE_HERE.get(), |v| v == "1");
         // CS_DefragHeap_ComputeRelocations: a group of two console waves. Its
         // divergent LDS is read and written in one region, so it only lowers
@@ -838,13 +842,43 @@ fn emit_forms(
                 }
             }
         }
+        // `VICTORY_WAVE_WIDE=last` (fxceless/victory-fork pull request #1141, by way of
+        // Dathinel/victory-4gb f98dcd0c): the wave-wide form, but only for programs every form
+        // above leaves refused, so the programs the other forms take keep their barrier-free
+        // form. A group of several console waves meets per console wave
+        // ([`lower::with_half_meets`]), as with `VICTORY_WAVE_WIDE=1`: a group barrier inside
+        // a branch its waves take apart would wait for ever.
+        if last && !wide_on {
+            let deep_on = std::env::var_os("VICTORY_WAVE_DEEP_SKIPS").is_some_and(|v| v == "1");
+            let deep = if deep_on { form("without skips, scalars followed", ir::without_skips(p, true)) } else { None };
+            let bases = [
+                deep.as_ref().map(|f| &f.0),
+                forms[1].1.as_ref().map(|f| &f.0),
+                forms[0].1.as_ref().map(|f| &f.0),
+                Some(p),
+            ];
+            if let Some(base) = bases.into_iter().flatten().next() {
+                let multi = matches!(native.io, crate::native::StageIo::Cs(cs)
+                    if (128..=1024).contains(&cs.threads.iter().product::<u32>())
+                        && cs.threads.iter().product::<u32>() % 64 == 0);
+                let again = if multi {
+                    lower::with_half_meets(|| widen(c, native, base, why, false))
+                } else {
+                    widen(c, native, base, why, false)
+                };
+                report("wave-wide branches (last)", &again);
+                if done(&again) {
+                    return again.map(|(shader, _)| shader);
+                }
+            }
+        }
     }
     // SCC of a mask operation joined with a scalar test behind a per-lane skip (the 32-lane
     // trace programs): right once the wave takes that skip together ([`widen`]; the
     // lowering has named the skipped blocks).
     let original = match original {
         Err(ShaderError::Unsupported { what, .. })
-            if native.stage == HwStage::Cs && what == lower::LANE_MASK && wide_on =>
+            if native.stage == HwStage::Cs && what == lower::LANE_MASK && (wide_on || last) =>
         {
             let again = widen(c, native, p, std::env::var_os("VICTORY_WAVE_WHY").is_some(), false);
             match again {
