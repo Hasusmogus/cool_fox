@@ -154,6 +154,15 @@ if [[ -e /proc/driver/nvidia/version ]]; then
     [[ -n ${VKD3D_CONFIG+x} ]] || export VKD3D_CONFIG=no_upload_hvv
     : "${VICTORY_CARD_ROOM_FOR_TARGETS_MB:=1536}"
     export VICTORY_CARD_ROOM_FOR_TARGETS_MB
+    # Cards of 10 GB or less: textures the title fills leave out their largest level
+    # (VICTORY_TEXTURE_DROP_MIPS=1, 2D, 512 texels and up): each costs about a quarter. RTX 5060
+    # 8 GB prologue: the oldest due texture waited 8 frames instead of 55, 1.1 GB of textures alive
+    # instead of 0.8, and at 1080p the largest level of a texture is seldom what is seen.
+    card_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
+    if [[ ${card_mb:-0} -gt 0 && $card_mb -le 10240 ]]; then
+        : "${VICTORY_TEXTURE_DROP_MIPS:=1}"
+        export VICTORY_TEXTURE_DROP_MIPS
+    fi
 fi
 if [[ -z ${DXVK_CONFIG:-} && -e /proc/driver/nvidia/version ]]; then
     export DXVK_CONFIG="dxgi.hideNvidiaGpu = False"
