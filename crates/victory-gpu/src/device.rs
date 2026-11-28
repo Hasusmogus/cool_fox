@@ -470,9 +470,14 @@ extern "system" fn fspx_compute(this: This, desc: *const u8, iid: *const Iid, ou
     let words: Option<Vec<u64>> = title_bytes(desc as u64, 16 * 8).map(|b| {
         b.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect()
     });
-    // `VICTORY_FSPX_COMPUTE=0`: none made, as before this method was.
+    // Off unless `VICTORY_FSPX_COMPUTE=1`: with these pipelines made (those
+    // whose shader translates) the title takes a compute path it did not
+    // take without them, and the world drew flat grey but for the UI (RTX
+    // 5070 Ti, 2026-11-28, two sessions; the session before, without this
+    // method, drew it). Until that path draws right, none is made, as
+    // before this method was.
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *OFF.get_or_init(|| std::env::var_os("VICTORY_FSPX_COMPUTE").is_some_and(|v| v == "0")) {
+    if *OFF.get_or_init(|| std::env::var_os("VICTORY_FSPX_COMPUTE").is_none_or(|v| v != "1")) {
         return unknown_pipeline::<0x218>(this, desc, iid, out);
     }
     let Some(words) = words else {
