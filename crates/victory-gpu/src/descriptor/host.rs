@@ -1484,6 +1484,19 @@ pub(crate) fn probe_view_limit() {
             RAW_TWINS
         } else if fits(UNCAPPED_VIEWS) {
             UNCAPPED_VIEWS
+        } else if fits(PORTABLE_VIEWS + 1) {
+            // Between the two: the most the host takes, in steps of 2^16
+            // (vkd3d-proton on NVIDIA: under 2^21 but over 1,000,000). The
+            // title's heap has 1,245,184 views: past the portable limit
+            // every view the title keeps at an index of a million and up
+            // read the null slot, so the textures it picks there were
+            // never seen (a jumpsuit drawn black, base color zero).
+            let (mut good, mut bad) = (PORTABLE_VIEWS, UNCAPPED_VIEWS);
+            while bad - good > 1 << 16 {
+                let mid = good + (bad - good) / 2;
+                if fits(mid) { good = mid } else { bad = mid }
+            }
+            good
         } else {
             PORTABLE_VIEWS
         };
