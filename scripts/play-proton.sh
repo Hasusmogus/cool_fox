@@ -76,6 +76,12 @@ done
 # Wine writes a `fixme` line for every call it does not implement, and the
 # layer makes some in hot paths: one session logged 33,198 (#116). Proton
 # defaults to this already; plain wine (VICTORY_WINE=1) does not.
+# The title ends itself (a write to 0 at +0x23cf683) when its main loop has
+# not ticked for 30 s, as while its first frames wait for their compute
+# pipelines: while bit 0 of title+0x71b6330 is set its watchdog starts over.
+# Only for that build (image hash b99f876b74d4a77f...), as in Play-VIctory*.cmd.
+: "${VICTORY_POKE:=b99f876b74d4a77f@71b6330:1}"
+export VICTORY_POKE
 : "${WINEDEBUG:=-all}"
 export WINEDEBUG
 # On an NVIDIA card the title's own upscaler (VICTORY_UPSCALER=6), not
