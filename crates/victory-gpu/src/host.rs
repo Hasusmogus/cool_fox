@@ -9966,7 +9966,11 @@ impl Meter {
                 let (buffers, twins) = crate::shadow::card_bytes();
                 let card = host().and_then(|h| h.video_memory()).unwrap_or_default();
                 tracing::info!(
-                    "the card's memory by kind: {} MB in use of a budget of {} MB; textures the title fills {} alive {} MB                      (in blocks {} MB, {} MB of the blocks free), their levels given on demand {} MB; textures the host renders                      to or writes {} alive {} MB; card copies of title buffers {} MB and their before twins {} MB; since the                      start {} textures the title fills let go as idle ({} MB)",
+                    "the card's memory by kind: {} MB in use of a budget of {} MB; \
+                    textures the title fills {} alive {} MB (in blocks {} MB, {} MB of the blocks free), \
+                    their levels given on demand {} MB; textures the host renders to or writes {} alive {} MB; \
+                    card copies of title buffers {} MB and their before twins {} MB; \
+                    since the start {} textures the title fills let go as idle ({} MB)",
                     mb(card[1]),
                     mb(card[0]),
                     kinds[0],
