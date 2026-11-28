@@ -253,7 +253,6 @@ impl Pending {
 
 /// Explain a missing host pipeline, including passes skipped before queueing.
 /// A completed host pipeline has no missing reason.
-#[cfg(feature = "diagnostics")]
 pub(crate) fn missing(p: &Pending) -> Option<String> {
     match p.made.get() {
         Some(Some(_)) => None,
