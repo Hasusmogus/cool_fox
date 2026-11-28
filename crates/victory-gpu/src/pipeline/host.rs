@@ -637,7 +637,10 @@ impl HostPipeline {
                 }
             };
             tracing::info!(?shaders, "host pipeline");
+            budget_watch(host, || format!("{shaders:?}"));
             crate::host::name(&pso, || format!("{shaders:?}"));
+            // SAFETY: the description points at live data.
+            pso_twin_test(|| unsafe { host.device.CreateComputePipelineState::<ID3D12PipelineState>(&desc) });
             return Some(HostPipeline {
                 compute: true,
                 mesh: false,
@@ -796,6 +799,7 @@ impl HostPipeline {
             }
         };
         tracing::info!(?shaders, "host pipeline");
+            budget_watch(host, || format!("{shaders:?}"));
         crate::host::name(&pso, || format!("{shaders:?}"));
         tracing::debug!(
             ?shaders,
@@ -1598,5 +1602,66 @@ mod tests {
             element(DXGI_FORMAT_R32_FLOAT, D3D12_APPEND_ALIGNED_ELEMENT),
         ];
         let _ = offsets(&inputs);
+    }
+}
+
+
+/// Diagnostic (`VICTORY_PSO_TWIN_TEST=n`): a second, identical host pipeline
+/// for each of the first `n` compute pipelines, all held, then let go 25 s
+/// after the first: whether the driver's card memory per pipeline (seen
+/// with nvidia-smi, outside the memory budget's usage) is per object and
+/// is given back when one is released.
+fn pso_twin_test(make: impl FnOnce() -> windows::core::Result<ID3D12PipelineState>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    static HELD: std::sync::Mutex<Vec<ID3D12PipelineState>> = std::sync::Mutex::new(Vec::new());
+    let n = *N.get_or_init(|| std::env::var("VICTORY_PSO_TWIN_TEST").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0));
+    if n == 0 || MADE.load(Ordering::Relaxed) >= n {
+        return;
+    }
+    let Ok(twin) = make() else { return };
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    held.push(twin);
+    let made = MADE.fetch_add(1, Ordering::Relaxed) + 1;
+    if made == 1 {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(25));
+            let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+            tracing::warn!(twins = held.len(), "PSO TWIN TEST: releasing the twins now");
+            held.clear();
+            drop(held);
+            tracing::warn!("PSO TWIN TEST: twins released");
+        });
+    }
+    if made == n {
+        tracing::warn!(twins = made, "PSO TWIN TEST: all twins made");
+    }
+}
+
+
+/// Diagnostic (`VICTORY_PSO_BUDGET_WATCH=1`, best with
+/// `VICTORY_PIPELINE_WORKERS=1`): the card's budget as the system gives it,
+/// looked at after each host pipeline is made; a fall of 64 MB or more is
+/// put down with the pipeline that was just made (the driver's per-thread
+/// memory for programs grows with the most any one program needs).
+fn budget_watch(host: &crate::host::Host, what: impl FnOnce() -> String) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_PSO_BUDGET_WATCH").is_some_and(|v| v == "1")) {
+        return;
+    }
+    let Some([_, _, _, _]) = host.video_memory() else { return };
+    let Some([[budget, used, ..], _]) = host.video_memory_groups() else { return };
+    let last = LAST.swap(budget, Ordering::Relaxed);
+    if last != 0 && last >= budget + (64 << 20) {
+        tracing::warn!(
+            fell_mb = (last - budget) >> 20,
+            budget_mb = budget >> 20,
+            used_mb = used >> 20,
+            pipeline = what(),
+            "PSO BUDGET WATCH: the card's budget fell right after this pipeline was made"
+        );
     }
 }
