@@ -987,6 +987,44 @@ fn drained() {
     super::library::save(false);
 }
 
+/// Diagnostic, menu only (`VICTORY_PSO_DROP_TEST=1`): 25 s after the first
+/// pipeline, the host pipelines made but never requested by a draw or
+/// dispatch get one extra release, so the driver destroys them (their
+/// handles then dangle: never enter the world with this on). Whether the
+/// card memory the driver keeps per pipeline (nvidia-smi) comes back. Only
+/// in builds with diagnostics, as it leaves dangling handles on purpose.
+fn drop_test(p: &Arc<Pending>) {
+    if !cfg!(feature = "diagnostics") {
+        return;
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    static ALL: Mutex<Vec<std::sync::Weak<Pending>>> = Mutex::new(Vec::new());
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_PSO_DROP_TEST").is_some_and(|v| v == "1")) {
+        return;
+    }
+    ALL.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(p));
+    STARTED.call_once(|| {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(25));
+            let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+            let (mut made, mut dropped) = (0, 0);
+            for p in all.iter().filter_map(std::sync::Weak::upgrade) {
+                let Some(Some(host)) = p.made.get() else { continue };
+                made += 1;
+                if p.used.load(Ordering::Relaxed) {
+                    continue;
+                }
+                use windows::core::Interface;
+                // SAFETY: diagnostic; drops the one reference the host pipeline holds.
+                drop(unsafe { windows::Win32::Graphics::Direct3D12::ID3D12PipelineState::from_raw(host.pso.as_raw()) });
+                dropped += 1;
+            }
+            tracing::warn!(made, dropped, "PSO DROP TEST: unused host pipelines released");
+        });
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1241,39 +1279,4 @@ mod tests {
         assert!(queue.pop(true, 1).is_none());
         assert!(Arc::ptr_eq(&queue.pop(false, 1).unwrap(), &world));
     }
-}
-
-
-/// Diagnostic, menu only (`VICTORY_PSO_DROP_TEST=1`): 25 s after the first
-/// pipeline, the host pipelines made but never requested by a draw or
-/// dispatch get one extra release, so the driver destroys them (their
-/// handles then dangle: never enter the world with this on). Whether the
-/// card memory the driver keeps per pipeline (nvidia-smi) comes back.
-fn drop_test(p: &Arc<Pending>) {
-    static ON: OnceLock<bool> = OnceLock::new();
-    static ALL: Mutex<Vec<std::sync::Weak<Pending>>> = Mutex::new(Vec::new());
-    static STARTED: std::sync::Once = std::sync::Once::new();
-    if !*ON.get_or_init(|| std::env::var_os("VICTORY_PSO_DROP_TEST").is_some_and(|v| v == "1")) {
-        return;
-    }
-    ALL.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(p));
-    STARTED.call_once(|| {
-        std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_secs(25));
-            let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut made, mut dropped) = (0, 0);
-            for p in all.iter().filter_map(std::sync::Weak::upgrade) {
-                let Some(Some(host)) = p.made.get() else { continue };
-                made += 1;
-                if p.used.load(Ordering::Relaxed) {
-                    continue;
-                }
-                use windows::core::Interface;
-                // SAFETY: diagnostic; drops the one reference the host pipeline holds.
-                drop(unsafe { windows::Win32::Graphics::Direct3D12::ID3D12PipelineState::from_raw(host.pso.as_raw()) });
-                dropped += 1;
-            }
-            tracing::warn!(made, dropped, "PSO DROP TEST: unused host pipelines released");
-        });
-    });
 }
