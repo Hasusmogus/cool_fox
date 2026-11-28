@@ -4085,12 +4085,24 @@ mod tests {
     };
     const MEM_WRITE_WATCH: u32 = 0x20_0000;
 
+    /// Where `bytes` of a test's memory here go: a 4 MiB cell of their own,
+    /// a cell apart from the next, far from where the system puts the
+    /// memory of the other tests. A copy of title memory covers the 4 MiB
+    /// around it (`crate::shadow`'s window), so the tests that make the host
+    /// device, run beside these, refreshed and wrote copies whose windows
+    /// took in blocks these tests had just guarded (#105).
+    fn far(bytes: usize) -> usize {
+        const CELL: usize = 4 << 20;
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0x5000_0000_0000);
+        NEXT.fetch_add(bytes.next_multiple_of(CELL) + CELL, std::sync::atomic::Ordering::Relaxed)
+    }
+
     #[test]
     fn written_pages_are_reported_to_every_asker() {
         // SAFETY: a fresh write-watched allocation, freed at the end.
         let p = unsafe {
             VirtualAlloc(
-                std::ptr::null(),
+                far(4 * PAGE) as *const _,
                 4 * PAGE,
                 MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH,
                 PAGE_READWRITE,
@@ -4129,7 +4141,7 @@ mod tests {
     fn kernel_reads_into_guarded_blocks_after_opening() {
         use std::io::{Read, Seek, Write};
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile,
         };
         // SAFETY: a pagefile section of two blocks, mapped read-write.
         let view = unsafe {
@@ -4142,7 +4154,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK).Value as usize
+            MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK, far(2 * BLOCK) as *const _).Value as usize
         };
         assert_ne!(view, 0);
         assert!(guard(view, view + 2 * BLOCK).is_some()); // now read-only
@@ -4191,7 +4203,7 @@ mod tests {
         unsafe {
             let p = VirtualAlloc2(
                 GetCurrentProcess(),
-                std::ptr::null(),
+                far(blocks * BLOCK) as *const _,
                 blocks * BLOCK,
                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                 PAGE_NOACCESS,
@@ -4242,7 +4254,7 @@ mod tests {
     #[test]
     fn a_refresh_leaves_open_what_the_kernel_is_writing() {
         use std::io::{Read, Seek, Write};
-        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile};
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile};
         // SAFETY: a pagefile section of two blocks, mapped read-write.
         let view = unsafe {
             let section = CreateFileMappingW(
@@ -4254,7 +4266,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK)
+            MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK, far(2 * BLOCK) as *const _)
         };
         let at = view.Value as usize;
         assert_ne!(at, 0);
@@ -4332,13 +4344,13 @@ mod tests {
     /// begun to unmap: no note of it stays behind.
     #[test]
     fn nothing_is_guarded_between_our_forgetting_it_and_its_unmapping() {
-        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile};
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile};
         // SAFETY: a pagefile section of a block, mapped read-write.
         let view = unsafe {
             let section =
                 CreateFileMappingW(-1isize as _, std::ptr::null(), PAGE_READWRITE, 0, BLOCK as u32, std::ptr::null());
             assert!(!section.is_null());
-            MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, BLOCK)
+            MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, BLOCK, far(BLOCK) as *const _)
         };
         let at = view.Value as usize;
         assert_ne!(at, 0);
@@ -4458,7 +4470,7 @@ mod tests {
         let _one = one_submission();
         // SAFETY: a fresh write-watched allocation, freed at the end.
         let p = unsafe {
-            VirtualAlloc(std::ptr::null(), 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
+            VirtualAlloc(far(4 * PAGE) as *const _, 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
         } as usize;
         assert_ne!(p, 0);
         // One range: `ask_ahead` leaves it.
@@ -4483,7 +4495,7 @@ mod tests {
     fn a_block_guarded_before_we_were_told_of_its_view_can_be_written() {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx, UnmapViewOfFile,
         };
         // SAFETY: a pagefile section of two blocks, mapped read-write; the
         // view holds it.
@@ -4497,7 +4509,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            let view = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK);
+            let view = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, 2 * BLOCK, far(2 * BLOCK) as *const _);
             CloseHandle(section);
             view
         };
@@ -4525,7 +4537,7 @@ mod tests {
     fn writes_in_partly_committed_view_blocks_are_reported() {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFileEx,
             SEC_RESERVE, UnmapViewOfFile,
         };
 
@@ -4550,7 +4562,7 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            let view = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, SIZE);
+            let view = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, SIZE, far(SIZE) as *const _);
             CloseHandle(section);
             assert!(!view.Value.is_null());
             View(view)
@@ -4595,7 +4607,7 @@ mod tests {
         let (p, section) = unsafe {
             let p = VirtualAlloc2(
                 GetCurrentProcess(),
-                std::ptr::null(),
+                far(3 * BLOCK) as *const _,
                 3 * BLOCK,
                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                 PAGE_NOACCESS,
@@ -4687,7 +4699,7 @@ mod tests {
         let (p, section) = unsafe {
             let p = VirtualAlloc2(
                 GetCurrentProcess(),
-                std::ptr::null(),
+                far(3 * BLOCK) as *const _,
                 3 * BLOCK,
                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
                 PAGE_NOACCESS,
@@ -4761,7 +4773,7 @@ mod tests {
     fn two_views(bytes: usize) -> (usize, usize, usize) {
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
         use windows_sys::Win32::System::Memory::{
-            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile,
+            CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFileEx,
         };
         // SAFETY: a fresh pagefile section, mapped twice; the views keep
         // the section alive and the handle is closed by the caller.
@@ -4775,8 +4787,8 @@ mod tests {
                 std::ptr::null(),
             );
             assert!(!section.is_null());
-            let one = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, bytes).Value as usize;
-            let two = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, bytes).Value as usize;
+            let one = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, bytes, far(bytes) as *const _).Value as usize;
+            let two = MapViewOfFileEx(section, FILE_MAP_WRITE, 0, 0, bytes, far(bytes) as *const _).Value as usize;
             assert_ne!(one, 0);
             assert_ne!(two, 0);
             crate::inplace::title_memory_view(one, bytes, section as usize, 0);
@@ -5079,7 +5091,7 @@ mod tests {
     fn what_is_taken_again_is_what_was_written() {
         // SAFETY: a fresh write-watched allocation, freed at the end.
         let p = unsafe {
-            VirtualAlloc(std::ptr::null(), 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
+            VirtualAlloc(far(4 * PAGE) as *const _, 4 * PAGE, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)
         } as usize;
         assert_ne!(p, 0);
         let write = |at: usize| {
