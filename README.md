@@ -79,6 +79,9 @@ $env:VICTORY_GAME_DIR = 'D:\path\to\your\title'
 .\Play-VIctory.cmd
 ```
 
+Or set `game_dir` in `victory.toml` (copied from `victory.example.toml`); every
+launcher reads it when `VICTORY_GAME_DIR` is not set.
+
 For AMD Radeon GPUs (RX 7000+, 16 GB+ VRAM) with all renderer ports enabled:
 
 ```powershell
