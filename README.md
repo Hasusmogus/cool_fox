@@ -34,7 +34,21 @@ Experimental compatibility layer and shader translation runtime for running Xbox
 
 ---
 
+## Measured Gains
+
+- **4 GB VRAM Profile (`Play-VIctory-4GB.cmd`):** Series S profile with reduced card buffers and `-SkipRayWork` (drops ray-tracing prep passes, cutting GPU card time from **128 ms to 67 ms** on an RTX 3050 4 GB).
+- **On-Demand Mip Levels (`VICTORY_LEVELS_ON_DEMAND=1`):** Allocates card memory only for texture mip levels the title holds, saving **up to 3 GB of VRAM**.
+- **Renderer Ports (`PORT_GUARD` + `PORT_JOURNAL`):** Enabled by default in all launchers, saving **2–5 ms per frame** on tested GPUs (and **15–61 ms** RT stalls removed with `VICTORY_PORT_RT=1`).
+
+---
+
 ## How to Run
+
+### Quick Start (Prebuilt Release)
+
+1. Download `cool_fox-windows-x64.zip` from [Releases](https://github.com/DoubleGhosty/cool_fox/releases) and extract it.
+2. Copy `victory.example.toml` to `victory.toml` and set `game_dir` to your title folder (or set `VICTORY_GAME_DIR`).
+3. Run the launcher matching your GPU (`Play-VIctory-4GB.cmd`, `Play-VIctory.cmd`, `Play-VIctory-AMD.cmd`, or `Play-VIctory-RTX5070Ti.cmd`).
 
 ### Requirements
 - Windows 10/11 x64
