@@ -52,6 +52,9 @@ export VICTORY_LOG_FILE
 # VICTORY_AMBIENT=1 (the estimate from the frame) where Play-VIctory.cmd has
 # constant:0.8: the prologue's rooms were dark red and its yard milky white
 # with the constant, lit by their lamps and the sunset with the estimate.
+# VICTORY_AMBIENT_FLOOR=0.4: the estimate at least that fill light. It follows only the light the
+# visible surfaces send out directly, so the cell (lit through one window) kept its people as
+# silhouettes; with 0.4 they, the bunks and the card game on the floor show (RTX 5060 prologue).
 # VICTORY_HAIR=1: upstream leaves the hair strands' passes out as broken; on
 # an RTX 5060 under Proton they draw right (101 ms a frame with, 119 without).
 # VICTORY_POKE=71b6330:1, as Play-VIctory.cmd (#84): the title's watchdog ends the run
@@ -82,7 +85,7 @@ for setting in \
     VICTORY_WC_NO_BACK=1 VICTORY_WC_NO_BACK_MIN_KB=1024 \
     VICTORY_HEAP_SYNC_EARLY=1 VICTORY_KEEP_SHOWN=2 VICTORY_FILL_TITLE=1 VICTORY_WIDE_WORKERS=6 \
     VICTORY_PIPELINE_BOOK=1 VICTORY_BVH_MISS=1 VICTORY_BVH_BUILDER=0 VICTORY_AMBIENT_SPECULAR=1 \
-    VICTORY_RAYS=1 VICTORY_WATCH_CHUNK_MB=0 \
+    VICTORY_RAYS=1 VICTORY_WATCH_CHUNK_MB=0 VICTORY_AMBIENT_FLOOR=0.4 \
     VICTORY_THIN_THREADS=$(( $(nproc) <= 12 ? 3 : 6 )); do
     name=${setting%%=*}
     [[ -n ${!name:-} ]] || export "$setting"
