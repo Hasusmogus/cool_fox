@@ -142,6 +142,19 @@ if [[ ${VICTORY_FAST_CLAMPS:-0} == 1 && -z ${VICTORY_PORT_CONSTANTS_ORDER_ALONE:
     export VICTORY_PORT_CONSTANTS_ORDER_ALONE=0
 fi
 # DXVK's dxgi says an NVIDIA card is AMD unless told not to; the runtime takes AMD's paths then.
+# Card memory on NVIDIA (8 GB: the driver keeps ~3 MB per pipeline outside vkd3d's heaps, #140,
+# and the budget falls from ~5.7 to ~3.5 GB as a run makes its ~1,900 pipelines):
+# - VKD3D_CONFIG=no_upload_hvv: vkd3d keeps upload heaps in the PC's memory instead of the card's
+#   CPU-visible memory: ~0.5 GB of the card back, frames no slower (as #140 measured, ~1 GB there).
+# - VICTORY_CARD_ROOM_FOR_TARGETS_MB=1536: the texture queue keeps room for render targets not
+#   made yet; its 3,072 MB default came from runs whose targets reached ~3 GB, the Series S
+#   prologue at 1080p peaks at ~1.36 GB, so ~1.7 GB stood unused while textures due waited (the
+#   oldest 1,163 frames; with 1536, 55).
+if [[ -e /proc/driver/nvidia/version ]]; then
+    [[ -n ${VKD3D_CONFIG+x} ]] || export VKD3D_CONFIG=no_upload_hvv
+    : "${VICTORY_CARD_ROOM_FOR_TARGETS_MB:=1536}"
+    export VICTORY_CARD_ROOM_FOR_TARGETS_MB
+fi
 if [[ -z ${DXVK_CONFIG:-} && -e /proc/driver/nvidia/version ]]; then
     export DXVK_CONFIG="dxgi.hideNvidiaGpu = False"
 fi
