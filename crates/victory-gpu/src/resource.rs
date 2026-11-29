@@ -1281,7 +1281,7 @@ pub(crate) fn held_only() -> bool {
 /// Compact committed fallbacks too: requesting sparse resources does not
 /// mean every texture is eligible for sparse residency.
 #[cfg(windows)]
-fn held_copies() -> bool {
+pub(crate) fn held_copies() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_HELD_LEVELS").is_none_or(|v| v != "0"))
 }
