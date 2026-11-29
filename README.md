@@ -22,6 +22,21 @@ No Rust toolchain or Visual Studio required for standard runs:
 
 > **Note:** Requires a Direct3D 12 GPU with **Shader Model 6.6 and Mesh Shaders** (older architectures without hardware Mesh Shaders, such as Polaris / RX 580, are not supported).
 
+### Verify the download (antivirus warnings)
+
+`victory.exe` is not code-signed yet, and every release is a file Microsoft Defender's cloud has never seen. Its machine-learning check can therefore flag the archive on download: `Trojan:Script/Wacatac.B!ml` is a generic verdict of that model (`!ml`), not a known piece of malware. VirusTotal reports nothing for these archives.
+
+The archive is built by GitHub Actions from this repository's source (`.github/workflows/release.yml`). Before running it, you can check that what you downloaded is that build:
+
+```powershell
+# 1. The checksum: compare with cool_fox-windows-x64.zip.sha256 on the release page.
+Get-FileHash .\cool_fox-windows-x64.zip -Algorithm SHA256
+# 2. GitHub's signed build provenance (needs the GitHub CLI, `gh`):
+gh attestation verify .\cool_fox-windows-x64.zip -R DoubleGhosty/cool_fox
+```
+
+You can also build it yourself from source (below). Please don't turn your antivirus off. If it flags a release, open an issue with the detection name and we will report the false positive to Microsoft.
+
 ---
 
 ## Measured Gains & Hardware Reports
