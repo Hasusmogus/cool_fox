@@ -2106,6 +2106,12 @@ fn known_holes() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_KNOWN_HOLES").is_none_or(|v| v != "0") && light())
 }
 
+/// Wine has no answer for the class [`placeholder`] asks ("unknown information
+/// class", `STATUS_INVALID_INFO_CLASS`) and logs a `fixme` line for each
+/// asking: asked once, the fallback is taken from then on (#114).
+static REGION_CLASS_UNANSWERED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Whether `block` lies in a placeholder: a reservation in which pages come
 /// to be only by mapping a view (or an allocation) in its place, which an
 /// ordinary commit cannot do.
@@ -2136,13 +2142,9 @@ fn placeholder(block: usize) -> bool {
     // (Class 3 answers with the kind of memory in that word, not the flags.)
     const MEMORY_REGION_INFORMATION_EX: u32 = 7;
     const PLACEHOLDER_RESERVATION: u32 = 1 << 8;
-    /// Wine has no answer for the class ("unknown information class",
-    /// `STATUS_INVALID_INFO_CLASS`) and logs a `fixme` line for each asking:
-    /// asked once, the fallback below is taken from then on (#114).
-    static UNANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     const STATUS_INVALID_INFO_CLASS: i32 = 0xC000_0003_u32 as i32;
     let mut region = Region::default();
-    let status = if UNANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
+    let status = if REGION_CLASS_UNANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
         STATUS_INVALID_INFO_CLASS
     } else {
         // SAFETY: the answer's room and its size.
@@ -2158,7 +2160,7 @@ fn placeholder(block: usize) -> bool {
         }
     };
     if status == STATUS_INVALID_INFO_CLASS {
-        UNANSWERED.store(true, std::sync::atomic::Ordering::Relaxed);
+        REGION_CLASS_UNANSWERED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     if status >= 0 {
         return region.region_type & PLACEHOLDER_RESERVATION != 0;
@@ -4211,6 +4213,9 @@ mod tests {
                 0,
             ) as usize;
             assert_ne!(p, 0);
+            // As the runtime notes its own (`XMemVirtualAlloc`): where the
+            // system cannot say what a placeholder is (Wine), this is known.
+            super::title_placeholder_reserved(p, blocks * BLOCK);
             for block in 0..blocks - 1 {
                 assert_ne!(
                     VirtualFree((p + block * BLOCK) as *mut _, BLOCK, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER),
@@ -5609,6 +5614,7 @@ mod many_askers_tests {
                 std::ptr::null_mut(),
                 0,
             ) as usize;
+            super::title_placeholder_reserved(at, BLOCKS * PAGE);
             let section =
                 CreateFileMappingW(-1isize as _, std::ptr::null(), PAGE_READWRITE, 0, (BLOCKS * PAGE) as u32, std::ptr::null());
             (at, section)
@@ -5632,7 +5638,15 @@ mod many_askers_tests {
         };
         map(1);
         map(5);
-        assert!(super::placeholder(at / PAGE) && super::placeholder(at / PAGE + 7) && !super::placeholder(at / PAGE + 5));
+        assert!(super::placeholder(at / PAGE) && super::placeholder(at / PAGE + 7));
+        // A view mapped in is no placeholder, where the system can say so.
+        // The fallback (Wine) knows reservations, not views: it is asked
+        // only of uncommitted blocks ([`super::uncommitted_end`]), which a
+        // view never is.
+        assert!(
+            super::REGION_CLASS_UNANSWERED.load(std::sync::atomic::Ordering::Relaxed)
+                || !super::placeholder(at / PAGE + 5)
+        );
         let end = at + BLOCKS * PAGE;
         let ask = |since: u64| -> (u64, Vec<usize>) {
             let (now, written) = writes(at, end, true).expect("a view");
@@ -5695,6 +5709,7 @@ mod many_askers_tests {
                 std::ptr::null_mut(),
                 0,
             ) as usize;
+            super::title_placeholder_reserved(at, BLOCKS * PAGE);
             for block in 0..BLOCKS - 1 {
                 VirtualFree((at + block * PAGE) as *mut _, PAGE, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
             }
