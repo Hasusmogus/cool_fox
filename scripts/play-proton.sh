@@ -120,13 +120,16 @@ fi
 # and the budget falls from ~5.7 to ~3.5 GB as a run makes its ~1,900 pipelines):
 # - VKD3D_CONFIG=no_upload_hvv: vkd3d keeps upload heaps in the PC's memory instead of the card's
 #   CPU-visible memory: ~0.5 GB of the card back, frames no slower (as #140 measured, ~1 GB there).
-# - VICTORY_CARD_ROOM_FOR_TARGETS_MB=1536: the texture queue keeps room for render targets not
+# - VICTORY_CARD_ROOM_FOR_TARGETS_MB=768: the texture queue keeps room for render targets not
 #   made yet; its 3,072 MB default came from runs whose targets reached ~3 GB, the Series S
 #   prologue at 1080p peaks at ~1.36 GB, so ~1.7 GB stood unused while textures due waited (the
-#   oldest 1,163 frames; with 1536, 55).
+#   oldest 1,163 frames; with 1536, 55). While the world loads the targets hold ~0.25 GB, so 1536
+#   still kept ~1.3 GB from the textures of the opening cutscene: faces black or blotched in its
+#   first shots, the jumpsuit dark red, black frames. With 768 (two runs each, a capture every
+#   2 s): faces and jumpsuit right, the shots lit, no black frames; card peak and frames the same.
 if [[ -e /proc/driver/nvidia/version ]]; then
     [[ -n ${VKD3D_CONFIG+x} ]] || export VKD3D_CONFIG=no_upload_hvv
-    : "${VICTORY_CARD_ROOM_FOR_TARGETS_MB:=1536}"
+    : "${VICTORY_CARD_ROOM_FOR_TARGETS_MB:=768}"
     export VICTORY_CARD_ROOM_FOR_TARGETS_MB
 fi
 
