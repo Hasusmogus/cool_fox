@@ -80,6 +80,9 @@ fn build() -> [u8; 32] {
             "VICTORY_BVH_FENCES",
             "VICTORY_BVH_BOUNDS",
             "VICTORY_WATER_TILE_SLOTS",
+            // The exact rewrites of `victory_shader::emit::cost`.
+            "VICTORY_MINMAX_NONZERO",
+            "VICTORY_MED3_CLAMP",
         ] {
             bytes.extend_from_slice(name.as_bytes());
             bytes.push(b'=');
