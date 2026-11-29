@@ -162,6 +162,12 @@ if [[ -e /proc/driver/nvidia/version ]]; then
     if [[ ${card_mb:-0} -gt 0 && $card_mb -le 10240 ]]; then
         : "${VICTORY_TEXTURE_DROP_MIPS:=1}"
         export VICTORY_TEXTURE_DROP_MIPS
+        # Blocks of 16 MiB for textures (VICTORY_TEXTURE_BLOCK_MB): a block goes back only when
+        # empty, and with 64 MiB ones a third of the blocks stood free in pieces (0.95-1.32 of
+        # 3.1-3.4 GB) while the card was over its budget. RTX 5060 8 GB prologue, two runs each:
+        # blocks 2.3 GB with 0.3 GB free, the cell's frame 93 / 101 ms instead of 111 / 280.
+        : "${VICTORY_TEXTURE_BLOCK_MB:=16}"
+        export VICTORY_TEXTURE_BLOCK_MB
     fi
 fi
 if [[ -z ${DXVK_CONFIG:-} && -e /proc/driver/nvidia/version ]]; then
