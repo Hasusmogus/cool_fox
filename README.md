@@ -239,6 +239,7 @@ This repository builds on the work of many contributors across the VIctory ecosy
 - **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes, cube gradients, sparse textures, and Wave64/DXIL passes.
 - **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**: ambient lighting, pipeline workers, and integer target blend protections.
 - **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**, **[myokex/victory-amd](https://github.com/myokex/victory-amd)**, **Geckomacabre**, and **cxy0072019-sketch**.
+- **[Dathinel/victory-4gb](https://github.com/Dathinel/victory-4gb)**: the 4 GB measurements on an RTX 3050 Laptop, `-SkipRayWork` and its list of ray-tracing preparation passes (#113), copy-wait diagnostics (#112), and fixes carried in #159.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was studied as reference; no XCL code is included.
 
 ---
