@@ -343,9 +343,15 @@ fn poke(title: &str, base: usize, size: usize) {
         return;
     };
     let pokes = pokes_for(&list, title, size);
+    // Said at warn, which the launchers log: whether a run had the
+    // watchdog's flag held is otherwise not in its log (#161).
     if pokes.is_empty() {
+        if !list.trim().eq_ignore_ascii_case("off") {
+            tracing::warn!(list = %list, title, "VICTORY_POKE: nothing for this title build, nothing written");
+        }
         return;
     }
+    tracing::warn!(?pokes, title, "VICTORY_POKE: these title bytes are written twice a second");
     std::thread::spawn(move || {
         loop {
             for &(rva, byte) in &pokes {
