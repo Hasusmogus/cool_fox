@@ -104,6 +104,17 @@ fi
 if [[ ${VICTORY_SKIP_DEFRAG:-0} == 1 && -z ${VICTORY_SKIP_PIPELINES:-} ]]; then
     export VICTORY_SKIP_PIPELINES=02384a60fda6f2d0
 fi
+# Blocks of 16 MiB for textures on NVIDIA cards of 10 GB or less (VICTORY_TEXTURE_BLOCK_MB): a
+# block goes back only when empty, and with 64 MiB ones a third of the blocks stood free in pieces
+# (0.95-1.32 of 3.1-3.4 GB) while the card was over its budget. RTX 5060 8 GB prologue, two runs
+# each: blocks 2.3 GB with 0.3 GB free, the cell's frame 93 / 101 ms instead of 111 / 280.
+if [[ -e /proc/driver/nvidia/version ]]; then
+    card_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
+    if [[ ${card_mb:-0} -gt 0 && $card_mb -le 10240 ]]; then
+        : "${VICTORY_TEXTURE_BLOCK_MB:=16}"
+        export VICTORY_TEXTURE_BLOCK_MB
+    fi
+fi
 
 # VICTORY_CONSOLE: series-x or series-s (series-s fits an 8 GB card: docs/profiling.md).
 # Wine hands threads the priorities asked for (the title's ahead of our
