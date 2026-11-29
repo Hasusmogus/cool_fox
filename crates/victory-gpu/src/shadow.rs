@@ -1071,7 +1071,18 @@ pub(crate) fn relay() -> bool {
     // The crate's own tests run without it unless they ask: several of
     // them look at title memory right after a submission, which the
     // relay's landing thread may still be writing.
-    *ON.get_or_init(|| std::env::var("VICTORY_RELAY").map_or(!cfg!(test), |v| v == "1" || v == "2") && !keeps())
+    // Unset on an AMD card of RDNA 2 or older under Windows: off, as with
+    // `=0`. The relay thread alone off (`crate::host::relay`) still lost
+    // the device there within a minute (RX 6750 XT, #139); under Wine
+    // (RADV) that state keeps the device and is about 30% faster than all
+    // off (RX 6600, #139), so it stays. Read after the host is made, which
+    // tells the card ([`crate::host::old_amd`]).
+    *ON.get_or_init(|| {
+        std::env::var("VICTORY_RELAY").map_or_else(
+            |_| !cfg!(test) && !(crate::host::old_amd() && !crate::host::under_wine()),
+            |v| v == "1" || v == "2",
+        ) && !keeps()
+    })
 }
 
 /// The submission being prepared (its number among those started): what

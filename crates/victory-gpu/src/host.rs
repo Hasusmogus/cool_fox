@@ -12,6 +12,12 @@ static HOST_IS_AMD: AtomicBool = AtomicBool::new(false);
 /// The host is an AMD card of RDNA 2 or older ([`relay`]).
 static HOST_IS_OLD_AMD: AtomicBool = AtomicBool::new(false);
 
+/// Whether the host card is an AMD one of RDNA 2 or older (makes the host
+/// first if there is none yet).
+pub(crate) fn old_amd() -> bool {
+    host().is_some() && HOST_IS_OLD_AMD.load(Ordering::Relaxed)
+}
+
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
@@ -3146,9 +3152,13 @@ pub(crate) fn relay() -> bool {
         // RDNA 2 cards lose the device about a minute or two in with the
         // relay (RX 6950 XT #62, RX 6750 XT #139: 14 minutes without it);
         // RDNA 4 runs with it (RX 9070 XT, #161), at twice the frame rate.
+        // Under Windows the rest of it is off too (`crate::shadow::relay`).
         let explicit = std::env::var_os("VICTORY_RELAY").is_some();
-        if !explicit && HOST_IS_OLD_AMD.load(Ordering::Relaxed) {
-            tracing::warn!("relay off by default on AMD cards of RDNA 2 and older (set VICTORY_RELAY=2 to override)");
+        if !explicit && old_amd() {
+            tracing::warn!(
+                wine = under_wine(),
+                "relay off by default on AMD cards of RDNA 2 and older (set VICTORY_RELAY=2 to override)"
+            );
             return false;
         }
         true
