@@ -470,6 +470,9 @@ thread_local! {
     /// The hash of the shader this thread translates ([`with_shader`]), named by the
     /// `VICTORY_WAVE_WHY` lines: translations on several threads interleave them.
     static SHADER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// [`emit`]'s last try with `VICTORY_WAVE_WIDE=last`: the wave-wide form after every
+    /// other form, retry and split has refused the program.
+    static WIDE_LAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The `VICTORY_WAVE_WHY` lines, with the shader's hash in front.
@@ -545,6 +548,38 @@ pub fn emit(
     io: &io::Io,
     res: &resource::Resources,
 ) -> Result<HostShader, ShaderError> {
+    let r = emit_split(c, native, p, st, io, res);
+    // `VICTORY_WAVE_WIDE=last`: a program every form and retry above refused, once more with
+    // the wave-wide form after all of them ([`WIDE_LAST`]). Programs something else takes are
+    // not touched: on this tree the per-lane split of #96 takes 228 of the title's compute
+    // programs that the wave-wide form would otherwise take first.
+    if matches!(&r, Err(ShaderError::Unsupported { .. }))
+        && native.stage == HwStage::Cs
+        && std::env::var_os("VICTORY_WAVE_WIDE").is_some_and(|v| v == "last")
+    {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                WIDE_LAST.set(self.0);
+            }
+        }
+        let _restore = Restore(WIDE_LAST.replace(true));
+        if let Ok(shader) = emit_forms(c, native, p, st, io, res) {
+            return Ok(shader);
+        }
+    }
+    r
+}
+
+/// [`emit`] before its `VICTORY_WAVE_WIDE=last` try.
+fn emit_split(
+    c: &Container,
+    native: &NativeProgram,
+    p: &ir::Program,
+    st: &structure::Structured,
+    io: &io::Io,
+    res: &resource::Resources,
+) -> Result<HostShader, ShaderError> {
     let exact = emit_forms(c, native, p, st, io, res);
     // A branch on a mask operation's SCC is the wave's ([`structure::Structured::wave_scc`],
     // #66) and needs every lane where it stands. A program none of whose forms gives it that
@@ -604,7 +639,7 @@ fn emit_forms(
         );
     // `VICTORY_WAVE_WIDE=last`: the switch's defaults as when it is unset, and the wave-wide
     // form tried once more after every other form has left a program refused (below).
-    let last = wide_option.as_ref().is_some_and(|v| v == "last");
+    let last = wide_option.as_ref().is_some_and(|v| v == "last") && WIDE_LAST.get();
     let wide_on = wide_option.as_ref().filter(|v| *v != "last").map_or(scene_kernel, |v| v == "1");
     // A console wave64 compute program on a host of 32-lane waves that
     // still needs 64 lanes, or whose cross-lane code sits where not every
@@ -844,7 +879,8 @@ fn emit_forms(
         }
         // `VICTORY_WAVE_WIDE=last` (fxceless/victory-fork pull request #1141, by way of
         // Dathinel/victory-4gb f98dcd0c): the wave-wide form, but only for programs every form
-        // above leaves refused, so the programs the other forms take keep their barrier-free
+        // here and every retry of [`emit`] leaves refused (this runs in [`emit`]'s last pass,
+        // [`WIDE_LAST`]), so the programs the other forms take keep their barrier-free
         // form. A group of several console waves meets per console wave
         // ([`lower::with_half_meets`]), as with `VICTORY_WAVE_WIDE=1`: a group barrier inside
         // a branch its waves take apart would wait for ever.
