@@ -13783,6 +13783,13 @@ fn interp_mode(kind: Barycentric) -> Option<u8> {
     })
 }
 
+/// `VICTORY_CODE_TABLE_PRIVATE=1`: constant tables stay inside the shader
+/// (see [`super::shader::SLOT_CODE_TABLE`]).
+fn code_table_private() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_CODE_TABLE_PRIVATE").is_some_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Lowered, Numeric, Parts, buffer_format, half_shift, lower};
@@ -14723,11 +14730,4 @@ mod tests {
         // A 16-bit float is a half already, sign included.
         assert_eq!(half(0xBC00 << half_shift(16)), -1.0);
     }
-}
-
-/// `VICTORY_CODE_TABLE_PRIVATE=1`: constant tables stay inside the shader
-/// (see [`super::shader::SLOT_CODE_TABLE`]).
-fn code_table_private() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_CODE_TABLE_PRIVATE").is_some_and(|v| v == "1"))
 }
