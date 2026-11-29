@@ -125,7 +125,7 @@ rem Ports 6 & 7 save 2-5 ms/frame safely on NVIDIA.
 if not defined VICTORY_PORT_GUARD set "VICTORY_PORT_GUARD=1"
 if not defined VICTORY_PORT_JOURNAL set "VICTORY_PORT_JOURNAL=1"
 rem Opt-in experiments on 16 GB RTX 5070 Ti (override via env before calling):
-rem   set VICTORY_HAIR=1              (enable the 18 hair-strand shaders; off upstream due to line glitches)
+rem   set VICTORY_HAIR=0              (leave out the 18 hair-strand shaders; on by default)
 rem   set VICTORY_PORT_CONSTANTS=1    (~6 ms saved)
 rem   set VICTORY_PORT_CBV=1          (~4.7 ms saved; re-keys shader cache)
 rem   set VICTORY_THIN=1              (async list translation; set VICTORY_THIN_THREADS=5)
