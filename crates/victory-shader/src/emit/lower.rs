@@ -1914,6 +1914,15 @@ impl<'a> Lower<'a> {
             if console_lanes || one_wave && s.lds_dwords > 0 {
                 s.wave_size = Some(wave);
             }
+            if std::env::var_os("VICTORY_WAVE_WHY").is_some() && x.native.wave64 {
+                super::wave_why!(
+                    "WAVE-LDS wave={wave} group={group} lds={} split_lds={split_lds} lds_meet={} exchange={} local={}",
+                    s.lds_dwords,
+                    lds_meet.is_some(),
+                    exchange.is_some(),
+                    LOCAL_WAVES.get()
+                );
+            }
         }
         // Room for one dword pair per console wave per meet, behind the program's LDS.
         // A site that does not fit is refused rather than declared past the host's 32 KiB.
