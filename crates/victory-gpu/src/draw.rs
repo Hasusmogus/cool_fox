@@ -3042,6 +3042,8 @@ impl State {
         if FRAME.swap(frame, Ordering::Relaxed) != frame {
             SPENT.store(0, Ordering::Relaxed);
         }
+        #[cfg(feature = "diagnostics")]
+        watch_slots(heap, host, frame);
         // No more of them are made while the card has no room
         // (`resource::room`): by what is alive now, not by what was ever
         // staged (4 GB in all, after which later textures stayed empty for
@@ -6020,5 +6022,53 @@ void main() { output.Store(0, a); output.Store(4, b); }
             assert!(host.device.GetDeviceRemovedReason().is_ok());
         }
         state.tables_done();
+    }
+}
+
+/// `VICTORY_SLOT_WATCH=<slot>,...` (diagnostics): every two seconds, what the
+/// title's record of each of these view heap slots is, what the host slot
+/// was made from, and the queue of textures picked by index on it.
+#[cfg(feature = "diagnostics")]
+fn watch_slots(heap: &crate::descriptor::Heap, host: &crate::descriptor::host::HostHeap, frame: u64) {
+    static SLOTS: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+    let slots = SLOTS.get_or_init(|| {
+        std::env::var("VICTORY_SLOT_WATCH")
+            .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
+            .unwrap_or_default()
+    });
+    if slots.is_empty() {
+        return;
+    }
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let now = crate::host::now_ms();
+    let next = NEXT.load(Ordering::Relaxed);
+    if now < next || NEXT.compare_exchange(next, now + 2000, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        return;
+    }
+    for &index in slots {
+        let view = heap.handle(index).and_then(crate::descriptor::view);
+        let memory = match &view {
+            Some(View::Placed(false, resource, desc)) => {
+                let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
+                let first = crate::resource::first_mip(desc);
+                let len = crate::resource::placed_bytes_from(resource, first).unwrap_or(1);
+                format!(
+                    "placed at {address:#x}, first level {first}, {len} bytes, {} mapped, first page committed {}, title texture {}",
+                    crate::texture::mapped_bytes(address as *const u8, len as usize),
+                    crate::texture::committed(address as *const u8, 1),
+                    crate::resource::placed_known(address, resource).is_some()
+                )
+            }
+            _ => String::new(),
+        };
+        let title: String = format!("{view:?}").chars().take(200).collect();
+        tracing::info!(
+            frame,
+            slot = index,
+            "slot watch: title {title}; {memory}; host made from {}; {}; {}",
+            host.describe_slot(index).unwrap_or_default(),
+            host.texture_slot_state(index, frame),
+            crate::descriptor::host::slot_story(index)
+        );
     }
 }

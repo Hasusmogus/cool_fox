@@ -1038,6 +1038,54 @@ impl Player {
         submit: usize,
         say: &mut dyn FnMut(String),
     ) -> Result<()> {
+        // VICTORY_REPLAY_WORDS=<param>:<sgpr>:<descriptor byte>:<byte>:<words>,...
+        // (hexadecimal but the first two): words of the views the user data
+        // of a root constant parameter names, as they are before the draw.
+        if let Ok(text) = std::env::var("VICTORY_REPLAY_WORDS") {
+            let mut all = [[0u32; 16]; 8];
+            let mut heap = NONE;
+            for c in &cmds[..at] {
+                match c {
+                    Cmd::Constants {
+                        graphics: true,
+                        param,
+                        offset,
+                        values,
+                    } => {
+                        for (k, x) in values.iter().enumerate() {
+                            if let Some(at) = all.get_mut(*param as usize).and_then(|a| a.get_mut(*offset as usize + k)) {
+                                *at = *x;
+                            }
+                        }
+                    }
+                    Cmd::Heaps { heaps } => heap = heaps.first().copied().unwrap_or(NONE),
+                    _ => {}
+                }
+            }
+            for (p, a) in all.iter().enumerate().filter(|(_, a)| a.iter().any(|x| *x != 0)) {
+                say(format!("    param {p}: {a:x?}"));
+            }
+            let hex = |t: &str| u64::from_str_radix(t.trim_start_matches("0x"), 16).unwrap_or(0);
+            for item in text.split(',') {
+                let f: Vec<&str> = item.split(':').collect();
+                let [p, r, d, o, n] = f[..] else { continue };
+                let (p, r): (usize, usize) = (p.parse().unwrap_or(0), r.parse().unwrap_or(0));
+                let byte = all[p % 8][r % 16].wrapping_add(hex(d) as u32);
+                let s = self.slot_at(heap, byte >> 5, submit);
+                let (off, n) = (hex(o), hex(n));
+                let words = match s.kind {
+                    slot::SRV if s.res != NONE => self.view_words(&s, off / 4, n)?,
+                    slot::CBV if s.res != NONE => self
+                        .slice(s.res, s.address() + off, n * 4)?
+                        .chunks_exact(4)
+                        .map(|c| u32::from_le_bytes(c.try_into().unwrap_or_default()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                say(format!("    {item}: slot {} {}: {words:x?}", byte >> 5, self.slot_text(&s)));
+            }
+            return Ok(());
+        }
         let mut v = [0u32; 16];
         let mut heap = NONE;
         for c in &cmds[..at] {
