@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 static HOST_IS_AMD: AtomicBool = AtomicBool::new(false);
+/// The host is an AMD card of RDNA 2 or older ([`relay`]).
+static HOST_IS_OLD_AMD: AtomicBool = AtomicBool::new(false);
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
@@ -994,8 +996,10 @@ fn create() -> windows::core::Result<Host> {
             tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host wave lanes");
             victory_shader::emit::set_host_max_wave(o1.WaveLaneCountMax);
             // (RDNA has waves of 32 and 64, the vendor's older cards of 64 alone.)
-            let amd = crate::indirect::amd(&device);
+            let amd_id = crate::indirect::amd_device(&device);
+            let amd = amd_id.is_some();
             HOST_IS_AMD.store(amd, Ordering::Relaxed);
+            HOST_IS_OLD_AMD.store(amd_id.is_some_and(crate::indirect::amd_rdna2_or_older), Ordering::Relaxed);
             victory_shader::emit::set_host_rdna(amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
         }
         let messages = debug
@@ -3139,9 +3143,12 @@ pub(crate) fn relay() -> bool {
         if late_stage() == 0 || !crate::shadow::relay() {
             return false;
         }
+        // RDNA 2 cards lose the device about a minute or two in with the
+        // relay (RX 6950 XT #62, RX 6750 XT #139: 14 minutes without it);
+        // RDNA 4 runs with it (RX 9070 XT, #161), at twice the frame rate.
         let explicit = std::env::var_os("VICTORY_RELAY").is_some();
-        if !explicit && HOST_IS_AMD.load(Ordering::Relaxed) {
-            tracing::info!("relay off by default on AMD (set VICTORY_RELAY=2 to override)");
+        if !explicit && HOST_IS_OLD_AMD.load(Ordering::Relaxed) {
+            tracing::warn!("relay off by default on AMD cards of RDNA 2 and older (set VICTORY_RELAY=2 to override)");
             return false;
         }
         true
