@@ -156,7 +156,11 @@ For 4 GB VRAM GPUs or low-memory systems:
 
 For an experimental performance comparison on Windows, run `.\Play-VIctory.cmd fast`.
 This enables consecutive GPU page mappings, threaded list translation, joined submissions,
-in-place constants, raw constant buffers and pipeline recording. The ordinary launcher and
+in-place constants, raw constant buffers and pipeline recording. It uses the scene-dependent
+indirect lighting estimate (`VICTORY_AMBIENT=0.8`) in place of the default's constant fill.
+It can tint paper or cloth purple; a useful comparison is the same object from the same angle.
+To compare lighting without changing the other fast settings, set
+`$env:VICTORY_AMBIENT = 'constant:0.8'` and rerun the same scene. The ordinary launcher and
 `pareto-residency` keep their previous settings. Some titles or drivers can lose geometry
 with the fast paths. Both commands default to Series X. To compare the same settings on
 Series S, set `$env:VICTORY_CONSOLE = 'series-s'` in PowerShell; set it back to `series-x`
