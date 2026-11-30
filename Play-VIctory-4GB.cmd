@@ -72,6 +72,10 @@ rem Render at half resolution and upscale: needed for 4 GB cards to reach playab
 if not defined VICTORY_RENDER_SCALE set "VICTORY_RENDER_SCALE=0.5"
 if not defined VICTORY_OUTPUT set "VICTORY_OUTPUT=1280x720"
 if not defined VICTORY_PIPELINE_BOOK set "VICTORY_PIPELINE_BOOK=1"
+rem Last-resort wave-wide lowering for compute shaders that reject every other
+rem wave64->wave32 form: two host wave32s run as one console wave64, exchanging
+rem lanes. Without this, 3 compute shaders drop all their dispatches every frame.
+if not defined VICTORY_WAVE_WIDE set "VICTORY_WAVE_WIDE=last"
 if not defined VICTORY_LOG set "VICTORY_LOG=warn"
 
 rem Every session logs to logs\session-<date>-<time>.log (UTC) beside this
