@@ -430,6 +430,9 @@ struct Lower<'a> {
     meet_waves: u32,
     /// First of three LDS dwords: meetings, wait polls, wait atomics.
     meet_tally: u32,
+    /// With [`pair_slots`]: the first of each meet site's own exchange dwords, two pairs a
+    /// console wave ([`Self::exchange_slots`]). `None`: every exchange takes the shared pair.
+    meet_slots: Option<u32>,
     meets: u32,
     /// Half-meet sites that order a shader LDS read, and those that order a write.
     lds_reads: u32,
@@ -1435,6 +1438,25 @@ pub(super) fn half_meets() -> bool {
     HALF_MEETS.get()
 }
 
+/// Whether an exchange between the two host waves of a console wave that meet on their own
+/// ([`with_half_meets`]) meets once instead of twice, on exchange dwords of its meet site
+/// taken in turn ([`Lower::exchange_slots`]; `VICTORY_PAIR_SLOTS=1`, after
+/// dfmbrollins/victory-linux-nvidia 54e76a26). Off unless asked for: not yet run in the game.
+fn pair_slots() -> bool {
+    #[cfg(test)]
+    if TEST_PAIR_SLOTS.get() {
+        return true;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PAIR_SLOTS").is_some_and(|v| v == "1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's [`pair_slots`], for its thread only.
+    pub(super) static TEST_PAIR_SLOTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Meet sites emitted for the face-relocation compute, one number for the whole process.
 static MEET_SITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// Of those sites, the ones that order a shader LDS read, and a shader LDS write.
@@ -1952,27 +1974,34 @@ impl<'a> Lower<'a> {
         // Room for one dword pair per console wave per meet, behind the program's LDS.
         // A site that does not fit is refused rather than declared past the host's 32 KiB.
         let half_meet = HALF_MEETS.get() && s.wave_size == Some(32);
-        let (meet_base, meet_cap, meet_waves, meet_tally, wave_all, group_all) = if half_meet {
+        let (meet_base, meet_cap, meet_waves, meet_tally, meet_slots, wave_all, group_all) = if half_meet {
             let group = s.threads.map(|t| t.into_iter().product::<u32>()).unwrap_or(0);
             let waves = group.div_ceil(64).max(1);
             // Three dwords past the table count meetings, wait polls and wait atomics.
             let spare = HOST_LDS_DWORDS.saturating_sub(s.lds_dwords).saturating_sub(3);
             let per = 2 * waves;
-            let cap = spare.checked_div(per).unwrap_or(0);
+            // (with a site's own exchange dwords, four more a console wave behind the tally)
+            let slots = pair_slots();
+            let cap = spare.checked_div(if slots { 3 * per } else { per }).unwrap_or(0);
             let base = s.lds_dwords;
             s.lds_dwords += cap * per;
             let tally = s.lds_dwords;
             s.lds_dwords += 3;
+            let own = slots.then_some(s.lds_dwords);
+            if slots {
+                s.lds_dwords += cap * 2 * per;
+            }
             (
                 base,
                 cap,
                 waves,
                 tally,
+                own,
                 all_lane_blocks(x.st).unwrap_or_default(),
                 every_thread_blocks(x.st).unwrap_or_default(),
             )
         } else {
-            (0, 0, 0, 0, Vec::new(), Vec::new())
+            (0, 0, 0, 0, None, Vec::new(), Vec::new())
         };
         // The title's barriers a thread of the group may never reach, which
         // leaves the others waiting on the host: those in blocks some lanes
@@ -2180,6 +2209,7 @@ impl<'a> Lower<'a> {
             meet_cap,
             meet_waves,
             meet_tally,
+            meet_slots,
             meets: 0,
             lds_reads: 0,
             lds_writes: 0,
@@ -4935,7 +4965,7 @@ impl<'a> Lower<'a> {
             return Err(GROUP_BARRIER_DIVERGENT);
         }
         // the pair of dwords of this thread's console wave: its half's, then both
-        let pair = self.exchange_pair(slot);
+        let (pair, once) = self.exchange_slots(slot, at, barrier_block);
         let cl = self.console_lane();
         let five = self.s.m.i32(5);
         let half = self.s.m.bin(at, Bin::LShr, cl, five);
@@ -4951,8 +4981,53 @@ impl<'a> Lower<'a> {
         let lo = self.s.m.load(at, p0);
         let hi = self.s.m.load(at, p1);
         // the slots are written again only after every thread read them
-        let _at = self.order_waves(at, barrier_block);
+        if !once {
+            let _at = self.order_waves(at, barrier_block);
+        }
         Ok((lo, hi))
+    }
+
+    /// The pair of exchange dwords for an exchange written at the end of block `at`, and
+    /// whether the meeting after it is read may be left out. The shared pair
+    /// ([`Self::exchange_pair`]) and both meetings, unless the meeting is a half meet with
+    /// [`pair_slots`]: then the meet site the exchange is about to take
+    /// ([`Self::half_meet_at`]) has two pairs of its own for each console wave, and the
+    /// exchange takes the one of the parity of this half's visits of the site so far (its
+    /// own arrival dword there; both halves have come equally often). A pair is written
+    /// again two visits later, past a meeting at this site that the other half came to
+    /// only after reading it, so no second meeting has to keep the pair.
+    fn exchange_slots(&mut self, slot: u32, at: usize, ir_block: Option<usize>) -> (V, bool) {
+        // (exactly where `order_waves` goes on to `half_meet_at`, and that takes a site)
+        let own = self.meet_slots.filter(|_| {
+            self.meets < self.meet_cap
+                && ir_block.is_some_and(|b| !self.group_all.get(b).copied().unwrap_or(false) && self.both_halves(b))
+        });
+        let Some(slots) = own else {
+            return (self.exchange_pair(slot), false);
+        };
+        let (site, waves, i32t) = (self.meets, self.meet_waves, self.s.t.i32);
+        let thread = self.console_thread();
+        let (one, two, five, six) = (self.s.m.i32(1), self.s.m.i32(2), self.s.m.i32(5), self.s.m.i32(6));
+        let sixty3 = self.s.m.i32(63);
+        let in_wave = self.s.m.bin(at, Bin::And, thread, sixty3);
+        let half = self.s.m.bin(at, Bin::LShr, in_wave, five);
+        let wave = self.s.m.bin(at, Bin::LShr, thread, six);
+        // this half's arrivals at the site: only its first lane writes them, the wave reads its
+        let base = self.s.m.i32(self.meet_base + site * 2 * waves);
+        let wave_off = self.s.m.bin(at, Bin::Shl, wave, one);
+        let index = self.s.m.bin(at, Bin::Add, base, wave_off);
+        let index = self.s.m.bin(at, Bin::Add, index, half);
+        let lds = self.s.lds();
+        let ptr = self.s.m.element(at, lds, index);
+        let came = self.s.m.load(at, ptr);
+        let came = self.s.op(at, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[came]);
+        self.s.flags |= flags::WAVE_OPS;
+        let odd = self.s.m.bin(at, Bin::And, came, one);
+        let turn = self.s.m.bin(at, Bin::Shl, odd, one);
+        let base = self.s.m.i32(slots + site * 4 * waves);
+        let wave_off = self.s.m.bin(at, Bin::Shl, wave, two);
+        let pair = self.s.m.bin(at, Bin::Add, base, wave_off);
+        (self.s.m.bin(at, Bin::Add, pair, turn), true)
     }
 
     /// The first of the two exchange dwords of this thread's console wave (made in the entry
@@ -9790,7 +9865,7 @@ impl<'a> Lower<'a> {
                     }
                     let cl = self.console_lane();
                     let is = self.s.m.cmp(self.cur, pred::EQ, cl, lane);
-                    let k = self.exchange_pair(slot);
+                    let (k, once) = self.exchange_slots(slot, self.cur, Some(self.cur_ir));
                     let at = self.begin_guarded(Some(is));
                     let lds = self.s.lds();
                     let ptr = self.s.m.element(self.cur, lds, k);
@@ -9799,7 +9874,9 @@ impl<'a> Lower<'a> {
                     let c2 = self.order_waves(self.cur, Some(self.cur_ir));
                     let ptr = self.s.m.element(c2, lds, k);
                     let r = self.s.m.load(c2, ptr);
-                    let _c2 = self.order_waves(c2, Some(self.cur_ir));
+                    if !once {
+                        let _c2 = self.order_waves(c2, Some(self.cur_ir));
+                    }
                     return int(self, r);
                 }
                 let r = self.read_lane(a, lane);

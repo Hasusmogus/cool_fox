@@ -1283,6 +1283,18 @@ fn independent_wave_loops_translate_and_validate() {
     }
 }
 
+/// `VICTORY_PAIR_SLOTS=1`: an exchange meets once, so the same program has fewer meets.
+#[test]
+fn independent_wave_loops_with_own_exchange_slots_validate() {
+    let plain = emit_independently_looping_waves(128);
+    lower::TEST_PAIR_SLOTS.set(true);
+    let mut shader = emit_independently_looping_waves(128);
+    lower::TEST_PAIR_SLOTS.set(false);
+    assert!(shader.dxil.len() < plain.dxil.len(), "no meet was left out");
+    validator::Validator::load(validator::Validator::default_path().as_deref()).expect("DXIL validator")
+        .validate(&mut shader.dxil).expect("own exchange slots validate");
+}
+
 #[test]
 #[ignore = "requires a D3D12 device that executes Wave32"]
 fn independent_wave_loops_preserve_first_active_lane_on_gpu() {
@@ -1315,8 +1327,11 @@ fn independent_wave_loops_preserve_first_active_lane_on_gpu() {
     assert!(!hosts.is_empty(), "a hardware Wave32 GPU is required");
     for (vendor, host) in hosts {
     let mut comparisons = 0;
-    for threads in [128, 256] {
+    // (the second time with `VICTORY_PAIR_SLOTS=1`: one meet an exchange)
+    for (threads, slots) in [(128, false), (256, false), (128, true), (256, true)] {
+        lower::TEST_PAIR_SLOTS.set(slots);
         let shader = emit_independently_looping_waves(threads);
+        lower::TEST_PAIR_SLOTS.set(false);
         let (root, pso) = host.compute_pipeline(&shader).expect("wave32 pipeline");
         for _ in 0..8 {
             for cutoff in [0, 1, 16, 32, 47, 63, 64] {
