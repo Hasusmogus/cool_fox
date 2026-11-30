@@ -2802,6 +2802,7 @@ fn a_format_load_read_as_halves_loads_the_integer() {
             root_uavs: l.root_uavs,
             root_indexed_views: res.root_indexed_views,
             half_views: l.half_views,
+            code_table: Vec::new(),
         }
     };
     // v1 = first[v0] (one channel).
