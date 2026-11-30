@@ -18,7 +18,7 @@ No Rust toolchain or Visual Studio required for standard runs:
    - **4 GB VRAM / Low-end GPUs:** `.\Play-VIctory-4GB.cmd` *(Series S profile, reduced card buffers)*
    - **NVIDIA + AMD (8 GB+ VRAM):** `.\Play-VIctory.cmd`
    - **AMD (16 GB+ VRAM):** `.\Play-VIctory-AMD.cmd`
-   - **NVIDIA 16 GB (RTX 5070 Ti):** `.\Play-VIctory-RTX5070Ti.cmd`
+   - **16 GB+ VRAM, NVIDIA or AMD (new, feedback welcome):** `.\Play-VIctory-16GB.cmd`
 
 > **Note:** Requires a Direct3D 12 GPU with **Shader Model 6.6 and Mesh Shaders** (older architectures without hardware Mesh Shaders, such as Polaris / RX 580, are not supported).
 
@@ -140,7 +140,7 @@ For 4 GB VRAM GPUs or low-memory systems:
 | `Play-VIctory.cmd` | NVIDIA + AMD, 8 GB+ | 6, 7 on; 1, 5 opt-in | Safe default for all GPUs |
 | `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 1, 5, 6, 7 all on | Maximum performance; all ports from top community forks |
 | `Play-VIctory-4GB.cmd` | 4 GB VRAM | 6, 7 on; 1, 5 off | Series S profile, reduced card buffers |
-| `Play-VIctory-RTX5070Ti.cmd` | NVIDIA 16 GB (RTX 5070 Ti) | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming |
+| `Play-VIctory-16GB.cmd` | NVIDIA or AMD, 16 GB+ | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming; threads follow the CPU (was `Play-VIctory-RTX5070Ti.cmd`) |
 | `scripts\play.ps1` | Diagnostics | 6, 7 on; `-Safe` disables | Full logging; `-RayTracing` for RT |
 
 Each `Play-VIctory*.cmd` launcher writes the session's log to

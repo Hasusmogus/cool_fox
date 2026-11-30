@@ -31,7 +31,7 @@ body:
         - Play-VIctory.cmd (8 GB+ default)
         - Play-VIctory-4GB.cmd (4 GB VRAM / Series S)
         - Play-VIctory-AMD.cmd (AMD 16 GB+)
-        - Play-VIctory-RTX5070Ti.cmd (NVIDIA 16 GB)
+        - Play-VIctory-16GB.cmd (16 GB+, NVIDIA or AMD)
         - scripts\play.ps1 (Diagnostics)
     validations:
       required: true
