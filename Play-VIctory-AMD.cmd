@@ -30,7 +30,6 @@ if not exist "%runner%" (
 if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=1.5"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
 if not defined VICTORY_TEXTURE_NO_WAIT set "VICTORY_TEXTURE_NO_WAIT=1"
-if not defined VICTORY_RELAY set "VICTORY_RELAY=2"
 if not defined VICTORY_WIDE_BACK set "VICTORY_WIDE_BACK=1"
 if not defined VICTORY_CARD_REHASH_RUNS set "VICTORY_CARD_REHASH_RUNS=1"
 if not defined VICTORY_JOIN_COPIES set "VICTORY_JOIN_COPIES=1"
@@ -49,9 +48,13 @@ if not defined VICTORY_THIN set "VICTORY_THIN=1"
 if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=8"
 if not defined VICTORY_UPLOAD_AHEAD set "VICTORY_UPLOAD_AHEAD=1"
 
-rem All renderer ports on: the AMD profile from the community's top forks.
-rem Port 1: title's constants heap read in place by the card (~6 ms saved).
-if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=1"
+rem Renderer ports 5, 6 and 7 on.
+rem Port 1 (the title's constants heap read in place by the card) off: it saved
+rem ~6 ms on an RTX 5070 Ti, but on AMD every indirect execution is clamped after
+rem each shader write before it, and outdoors the frame rate doubled without it:
+rem RX 9070 XT 8-10 -> 20-21 fps (#180), RX 7800 XT 5-7 -> 16 (#181),
+rem RX 7900 XTX 7-12 -> ~12 (#171). set VICTORY_PORT_CONSTANTS=1 to compare.
+if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=0"
 rem Port 5: constant buffers read as raw bytes (~4.7 ms, ~22k fills eliminated).
 if not defined VICTORY_PORT_CBV set "VICTORY_PORT_CBV=1"
 rem Port 6: write-guard lock shared by faults and refreshes (~2 ms saved).
@@ -68,14 +71,9 @@ rem not ticked for 30 s, as while its first frames wait for their compute
 rem pipelines: while bit 0 of title+0x71b6330 is set its watchdog starts over.
 if not defined VICTORY_POKE set "VICTORY_POKE=b99f876b74d4a77f@71b6330:1"
 if not defined VICTORY_LOG if not defined RUST_LOG set "VICTORY_LOG=warn"
-rem Every session logs to logs\session-<date>-<time>.log beside this launcher
-rem (the newest 20 are kept), so a run can be looked at after the window is
-rem closed. Set VICTORY_LOG_FILE yourself to log elsewhere.
-if not defined VICTORY_LOG_FILE (
-  if not exist "%~dp0logs" mkdir "%~dp0logs"
-  for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "VICTORY_LOG_FILE=%~dp0logs\session-%%t.log"
-  powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0logs' -Filter 'session-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 19 | Remove-Item -Force"
-)
-echo Logging to "%VICTORY_LOG_FILE%"
+rem Every session logs to logs\session-<date>-<time>.log (UTC) beside this
+rem launcher (victory.exe keeps the newest 20), so a run can be looked at after
+rem the window is closed. Set VICTORY_LOG_FILE or VICTORY_LOG_DIR to log elsewhere.
+if not defined VICTORY_LOG_FILE if not defined VICTORY_LOG_DIR set "VICTORY_LOG_DIR=%~dp0logs"
 "%runner%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-x --execute
 exit /b %errorlevel%

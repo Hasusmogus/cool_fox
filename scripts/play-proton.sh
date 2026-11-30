@@ -75,7 +75,7 @@ export VICTORY_LOG_FILE
 # silhouettes before, lit. Not their VICTORY_CARD_BUFFERS_MB=1536 / CARD_WINDOWS_MB=1024: set for
 # 12 GB, on an 8 GB card the driver failed to map GPU memory and the PC froze.
 for setting in \
-    VICTORY_AMBIENT_AIR=1.5 VICTORY_TEXTURE_NO_WAIT=1 VICTORY_RELAY=2 VICTORY_WIDE_BACK=1 \
+    VICTORY_AMBIENT_AIR=1.5 VICTORY_TEXTURE_NO_WAIT=1 VICTORY_WIDE_BACK=1 \
     VICTORY_CARD_REHASH_RUNS=1 VICTORY_JOIN_COPIES=1 VICTORY_INDIRECT_WINDOW=1 VICTORY_RELAY_COPY=1 \
     VICTORY_CARD_STEPS=2 VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=1 VICTORY_CARD_AWAKE=1 \
     VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=1 VICTORY_THIN=1 VICTORY_JOIN_PARTS=0 \
@@ -142,6 +142,32 @@ if [[ ${VICTORY_FAST_CLAMPS:-0} == 1 && -z ${VICTORY_PORT_CONSTANTS_ORDER_ALONE:
     export VICTORY_PORT_CONSTANTS_ORDER_ALONE=0
 fi
 # DXVK's dxgi says an NVIDIA card is AMD unless told not to; the runtime takes AMD's paths then.
+if [[ -z ${DXVK_CONFIG:-} && -e /proc/driver/nvidia/version ]]; then
+    export DXVK_CONFIG="dxgi.hideNvidiaGpu = False"
+fi
+# Blocks of 16 MiB for textures on NVIDIA cards of 10 GB or less (VICTORY_TEXTURE_BLOCK_MB): a
+# block goes back only when empty, and with 64 MiB ones a third of the blocks stood free in pieces
+# (0.95-1.32 of 3.1-3.4 GB) while the card was over its budget. RTX 5060 8 GB prologue, two runs
+# each: blocks 2.3 GB with 0.3 GB free, the cell's frame 93 / 101 ms instead of 111 / 280.
+if [[ -e /proc/driver/nvidia/version ]]; then
+    card_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
+    if [[ ${card_mb:-0} -gt 0 && $card_mb -le 10240 ]]; then
+        : "${VICTORY_TEXTURE_BLOCK_MB:=16}"
+        export VICTORY_TEXTURE_BLOCK_MB
+    fi
+fi
+
+# VICTORY_CONSOLE: series-x or series-s (series-s fits an 8 GB card: docs/profiling.md).
+# Wine hands threads the priorities asked for (the title's ahead of our
+# pipeline workers and streaming) only if it may raise priority: a hard
+# RLIMIT_NICE above 20. Without, every thread is at the same niceness, on
+# eight cores busy with some 140 threads (prologue: 120 -> 105 ms a frame,
+# p90 140 -> 114, with it). Fedora's gamemode group is allowed -10.
+if (( $(ulimit -He) <= 20 )); then
+    echo "Thread priorities off: RLIMIT_NICE is $(ulimit -He). For about 15 ms a frame less:" >&2
+    echo "  sudo usermod -aG gamemode $USER   (then log in again)" >&2
+fi
+
 # Card memory on NVIDIA (8 GB: the driver keeps ~3 MB per pipeline outside vkd3d's heaps, #140,
 # and the budget falls from ~5.7 to ~3.5 GB as a run makes its ~1,900 pipelines):
 # - VKD3D_CONFIG=no_upload_hvv: vkd3d keeps upload heaps in the PC's memory instead of the card's
@@ -157,20 +183,17 @@ if [[ -e /proc/driver/nvidia/version ]]; then
     [[ -n ${VKD3D_CONFIG+x} ]] || export VKD3D_CONFIG=no_upload_hvv
     : "${VICTORY_CARD_ROOM_FOR_TARGETS_MB:=768}"
     export VICTORY_CARD_ROOM_FOR_TARGETS_MB
-    # Cards of 10 GB or less: textures the title fills leave out their largest level
-    # (VICTORY_TEXTURE_DROP_MIPS=1, 2D, 512 texels and up): each costs about a quarter. RTX 5060
-    # 8 GB prologue: the oldest due texture waited 8 frames instead of 55, 1.1 GB of textures alive
-    # instead of 0.8, and at 1080p the largest level of a texture is seldom what is seen.
+fi
+
+# NVIDIA cards of 10 GB or less: textures the title fills leave out their largest level
+# (VICTORY_TEXTURE_DROP_MIPS=1: 2D, 512 texels and up), each about a quarter of the bytes. RTX 5060
+# 8 GB prologue: the oldest due texture waited 8 frames instead of 55, 1.1 GB of textures alive
+# instead of 0.8; at 1080p the largest level of a texture is seldom what is seen.
+if [[ -e /proc/driver/nvidia/version ]]; then
     card_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
     if [[ ${card_mb:-0} -gt 0 && $card_mb -le 10240 ]]; then
         : "${VICTORY_TEXTURE_DROP_MIPS:=1}"
         export VICTORY_TEXTURE_DROP_MIPS
-        # Blocks of 16 MiB for textures (VICTORY_TEXTURE_BLOCK_MB): a block goes back only when
-        # empty, and with 64 MiB ones a third of the blocks stood free in pieces (0.95-1.32 of
-        # 3.1-3.4 GB) while the card was over its budget. RTX 5060 8 GB prologue, two runs each:
-        # blocks 2.3 GB with 0.3 GB free, the cell's frame 93 / 101 ms instead of 111 / 280.
-        : "${VICTORY_TEXTURE_BLOCK_MB:=16}"
-        export VICTORY_TEXTURE_BLOCK_MB
         # The budget the runtime plans with, at most 55 % of the card (VICTORY_CARD_BUDGET_MB). The
         # system's budget while the world loads depends on what the desktop holds then, and falls by
         # 1-2 GB later as the driver keeps memory for each pipeline made (#140). After a fresh boot
@@ -182,20 +205,6 @@ if [[ -e /proc/driver/nvidia/version ]]; then
         : "${VICTORY_CARD_BUDGET_MB:=$((card_mb * 55 / 100))}"
         export VICTORY_CARD_BUDGET_MB
     fi
-fi
-if [[ -z ${DXVK_CONFIG:-} && -e /proc/driver/nvidia/version ]]; then
-    export DXVK_CONFIG="dxgi.hideNvidiaGpu = False"
-fi
-
-# VICTORY_CONSOLE: series-x or series-s (series-s fits an 8 GB card: docs/profiling.md).
-# Wine hands threads the priorities asked for (the title's ahead of our
-# pipeline workers and streaming) only if it may raise priority: a hard
-# RLIMIT_NICE above 20. Without, every thread is at the same niceness, on
-# eight cores busy with some 140 threads (prologue: 120 -> 105 ms a frame,
-# p90 140 -> 114, with it). Fedora's gamemode group is allowed -10.
-if (( $(ulimit -He) <= 20 )); then
-    echo "Thread priorities off: RLIMIT_NICE is $(ulimit -He). For about 15 ms a frame less:" >&2
-    echo "  sudo usermod -aG gamemode $USER   (then log in again)" >&2
 fi
 
 args=(run "$(win "$title")" --console "${VICTORY_CONSOLE:-series-x}" --execute)

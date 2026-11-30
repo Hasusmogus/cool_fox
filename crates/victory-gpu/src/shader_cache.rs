@@ -62,10 +62,16 @@ fn build() -> [u8; 32] {
         for name in [
             "VICTORY_WAVE_WIDE",
             "VICTORY_WAVE_WIDE_ONLY",
+            "VICTORY_PAIR_MEET",
+            "VICTORY_PAIR_MEET_SKIP",
             "VICTORY_WAVE_DEEP_SKIPS",
             "VICTORY_WAVE_OWN_BITS",
             "VICTORY_WAVE_LOCAL",
             "VICTORY_LANE_SPLIT",
+            "VICTORY_WAVE_STRICT_DIGESTS",
+            "VICTORY_WAVE_NOLOCAL_DIGESTS",
+            "VICTORY_WAVE_IDIOM_FIRST",
+            "VICTORY_CODE_TABLE_PRIVATE",
             "VICTORY_F16_NEAREST",
             "VICTORY_HELPER_OWN",
             "VICTORY_FIRSTLANE_OWN",
@@ -79,6 +85,9 @@ fn build() -> [u8; 32] {
             "VICTORY_PAIR_SLOTS",
             "VICTORY_THREAD_TICKET",
             "VICTORY_WATER_TILE_SLOTS",
+            // The exact rewrites of `victory_shader::emit::cost`.
+            "VICTORY_MINMAX_NONZERO",
+            "VICTORY_MED3_CLAMP",
         ] {
             bytes.extend_from_slice(name.as_bytes());
             bytes.push(b'=');
@@ -294,6 +303,14 @@ fn encode(s: &HostShader) -> Vec<u8> {
         word(&mut out, u32::from(slot));
         word(&mut out, dword);
     }
+    // Last, and only when there is one: entries written before it existed
+    // still read.
+    if !s.code_table.is_empty() {
+        word(&mut out, s.code_table.len() as u32);
+        for &v in &s.code_table {
+            word(&mut out, v);
+        }
+    }
     out
 }
 
@@ -367,6 +384,14 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
     for _ in 0..n {
         half_views.push((u8::try_from(r.word()?).ok()?, r.word()?));
     }
+    let mut code_table = Vec::new();
+    if !r.0.is_empty() {
+        let n = r.word()? as usize;
+        code_table.reserve(n.min(1 << 16));
+        for _ in 0..n {
+            code_table.push(r.word()?);
+        }
+    }
     r.0.is_empty().then_some(HostShader {
         stage,
         dxil,
@@ -378,6 +403,7 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
         root_uavs,
         root_indexed_views,
         half_views,
+        code_table,
     })
 }
 
@@ -413,6 +439,7 @@ mod tests {
                 shift: 5,
             }],
             half_views: vec![(0, 8), (4, 0)],
+            code_table: vec![7, 0xdead_beef],
         }
     }
 

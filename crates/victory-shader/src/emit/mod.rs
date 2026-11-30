@@ -82,6 +82,7 @@
 
 mod bitcode;
 mod container;
+mod cost;
 #[cfg(all(test, windows))]
 mod cube_lod_tests;
 #[cfg(all(test, windows))]
@@ -125,7 +126,7 @@ pub use lower::{host_settings, set_host_max_wave, set_host_rdna};
 pub use rect::rect_list_gs;
 pub use shader::{
     LAUNCH_SPACE, MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, MESH_PAYLOAD_BYTES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS,
-    SLOT_MEET, SLOT_MEMORY, SLOT_STRIDES, SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, SLOT_VIEW_ADDRESSES,
+    SLOT_MEET, SLOT_CODE_TABLE, SLOT_MEMORY, SLOT_STRIDES, SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, SLOT_VIEW_ADDRESSES,
     USER_DATA_SPACE, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X,
     USER_MEMORY_BASE, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS, constants_raw, raw_views,
     set_raw_views, set_view_heap_limit, view_heap_limit,
@@ -400,6 +401,15 @@ pub struct HostShader {
     /// descriptor picked at run time keeps the float path (its slot, and so
     /// its format, is known only then).
     pub half_views: Vec<(u8, u32)>,
+    /// The program's constant table (the code from the first byte it
+    /// reads through `s_getpc_b64` on), in dwords, when the shader reads
+    /// it from the root SRV `t<SLOT_CODE_TABLE>` in [`ROOT_CBV_SPACE`]:
+    /// the host puts these dwords in a buffer of its own and binds it
+    /// there. Empty: the shader has no table, or keeps it inside itself
+    /// (`VICTORY_CODE_TABLE_PRIVATE=1`). Part of the shader cache entry
+    /// (`victory-gpu`'s `shader_cache` `encode`/`decode`, written last and
+    /// only when not empty).
+    pub code_table: Vec<u32>,
 }
 
 impl HostShader {
@@ -495,6 +505,9 @@ thread_local! {
     /// The hash of the shader this thread translates ([`with_shader`]), named by the
     /// `VICTORY_WAVE_WHY` lines: translations on several threads interleave them.
     static SHADER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// [`emit`]'s last try with `VICTORY_WAVE_WIDE=last`: the wave-wide form after every
+    /// other form, retry and split has refused the program.
+    static WIDE_LAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The `VICTORY_WAVE_WHY` lines, with the shader's hash in front.
@@ -593,6 +606,38 @@ pub fn emit(
     io: &io::Io,
     res: &resource::Resources,
 ) -> Result<HostShader, ShaderError> {
+    let r = emit_split(c, native, p, st, io, res);
+    // `VICTORY_WAVE_WIDE=last`: a program every form and retry above refused, once more with
+    // the wave-wide form after all of them ([`WIDE_LAST`]). Programs something else takes are
+    // not touched: on this tree the per-lane split of #96 takes 228 of the title's compute
+    // programs that the wave-wide form would otherwise take first.
+    if matches!(&r, Err(ShaderError::Unsupported { .. }))
+        && native.stage == HwStage::Cs
+        && std::env::var_os("VICTORY_WAVE_WIDE").is_some_and(|v| v == "last")
+    {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                WIDE_LAST.set(self.0);
+            }
+        }
+        let _restore = Restore(WIDE_LAST.replace(true));
+        if let Ok(shader) = emit_forms(c, native, p, st, io, res) {
+            return Ok(shader);
+        }
+    }
+    r
+}
+
+/// [`emit`] before its `VICTORY_WAVE_WIDE=last` try.
+fn emit_split(
+    c: &Container,
+    native: &NativeProgram,
+    p: &ir::Program,
+    st: &structure::Structured,
+    io: &io::Io,
+    res: &resource::Resources,
+) -> Result<HostShader, ShaderError> {
     let exact = emit_forms(c, native, p, st, io, res);
     // A branch on a mask operation's SCC is the wave's ([`structure::Structured::wave_scc`],
     // #66) and needs every lane where it stands. A program none of whose forms gives it that
@@ -650,7 +695,10 @@ fn emit_forms(
             [0x58, 0x1d, 0xab, 0x2c, 0xd8, 0xbc, 0xf2, 0x2e, 0x5c, 0x96, 0x4b, 0x98, 0xe9, 0x03, 0x48, 0xd1]
                 | [0x24, 0x31, 0xbb, 0xe7, 0xdc, 0x15, 0x4a, 0xd7, 0x59, 0xd2, 0x0b, 0xc9, 0x54, 0x82, 0x9c, 0x1c]
         );
-    let wide_on = wide_option.as_ref().map_or(scene_kernel, |v| v == "1");
+    // `VICTORY_WAVE_WIDE=last`: the switch's defaults as when it is unset, and the wave-wide
+    // form tried once more after every other form has left a program refused (below).
+    let last = wide_option.as_ref().is_some_and(|v| v == "last") && WIDE_LAST.get();
+    let wide_on = wide_option.as_ref().filter(|v| *v != "last").map_or(scene_kernel, |v| v == "1");
     // A console wave64 compute program on a host of 32-lane waves that
     // still needs 64 lanes, or whose cross-lane code sits where not every
     // lane runs: once more with its early-outs left out
@@ -673,10 +721,11 @@ fn emit_forms(
         && lower::host_max_wave() == 32
     {
         let why = std::env::var_os("VICTORY_WAVE_WHY").is_some();
+        let digest_hex: String = c.digest.iter().map(|b| format!("{b:02x}")).collect();
         let report = |what: &str, r: &Result<(HostShader, Option<u32>), ShaderError>| {
             if why {
                 match r {
-                    Ok((_, wave)) => wave_why!("WAVE64-RETRY {what}: wave {wave:?}"),
+                    Ok((_, wave)) => wave_why!("WAVE64-RETRY {what}: wave {wave:?} digest {digest_hex}"),
                     Err(e) => wave_why!("WAVE64-RETRY {what}: {e}"),
                 }
             }
@@ -684,13 +733,24 @@ fn emit_forms(
         let done = |r: &Result<(HostShader, Option<u32>), ShaderError>| matches!(r, Ok((_, wave)) if *wave != Some(64));
         // Each host wave as a wave of its own (`lower::with_local_waves`),
         // for programs still stopped where not every lane runs.
-        let local_on = std::env::var_os("VICTORY_WAVE_LOCAL").is_none_or(|v| v != "0");
+        // `VICTORY_WAVE_NOLOCAL_DIGESTS=<hex>,<hex>`: no local-wave forms for those containers.
+        let listed = |var: &str| {
+            std::env::var(var).is_ok_and(|v| v.split(',').any(|d| d.trim().eq_ignore_ascii_case(&digest_hex)))
+        };
+        let no_local = listed("VICTORY_WAVE_NOLOCAL_DIGESTS");
+        let local_on = !no_local && std::env::var_os("VICTORY_WAVE_LOCAL").is_none_or(|v| v != "0");
         // Where the wave operations are the allocation idiom
         // ([`lower::wave_local`]) that is exact. Other programs are taken
         // the same way last of all, each half-wave giving its own results
         // (approximate: a tile-wide result becomes two half-tile ones);
         // `VICTORY_WAVE_LOCAL=idiom` refuses those instead.
-        let strict = std::env::var_os("VICTORY_WAVE_LOCAL").is_some_and(|v| v == "idiom");
+        // `VICTORY_WAVE_STRICT_DIGESTS=<hex>,<hex>`: as `VICTORY_WAVE_LOCAL=idiom`, for
+        // those containers (DXBC digest, 32 hex digits, printed by `VICTORY_WAVE_WHY`) only.
+        if why {
+            wave_why!("WAVE64-DIGEST {digest_hex}");
+        }
+        let strict =
+            std::env::var_os("VICTORY_WAVE_LOCAL").is_some_and(|v| v == "idiom") || listed("VICTORY_WAVE_STRICT_DIGESTS");
         let idiom = |p: &ir::Program, st: &structure::Structured| match lower::wave_local(p, st) {
             Ok(()) => true,
             Err((offset, what)) => {
@@ -738,6 +798,16 @@ fn emit_forms(
             };
             Some((p, st, io, res))
         };
+        // `VICTORY_WAVE_IDIOM_FIRST=1`: where the wave operations are only the allocation
+        // idiom, each host wave on its own before any form that exchanges lane masks between
+        // the halves (to compare the two exact forms, e.g. for tile-list builders).
+        if local_on && std::env::var_os("VICTORY_WAVE_IDIOM_FIRST").is_some_and(|v| v == "1") && idiom(p, st) {
+            let local = lower::with_local_waves(|| emit_program(c, native, p, st, io, res));
+            report("local waves (idiom), first", &local);
+            if done(&local) {
+                return local.map(|(shader, _)| shader);
+            }
+        }
         let forms = [
             ("without early-outs", form("without early-outs", ir::without_early_outs(p))),
             ("without skips", form("without skips", ir::without_skips(p, false))),
@@ -775,6 +845,7 @@ fn emit_forms(
             );
         let wide_on = wide_option
             .as_ref()
+            .filter(|v| *v != "last")
             .map_or_else(|| scene_kernel || WIDE_HERE.get(), |v| v == "1");
         // CS_DefragHeap_ComputeRelocations: a group of two console waves. Its
         // divergent LDS is read and written in one region, so it only lowers
@@ -820,10 +891,9 @@ fn emit_forms(
                 // ([`widen`]), at two group barriers per such branch.
                 // A group of several whole console waves takes this form whether or not
                 // the wide forms are on ([`pair_meetings`]): each console wave's two host
-                // waves meet only each other, so the waves of a group may branch apart.
-                // Exact, where the next form is the approximate one of local waves (half-
-                // tile bands on characters, #95). From dfmbrollins' 17329faa, which the
-                // merge of victory-linux-nvidia left without its call.
+                // waves meet only each other (#128's rendezvous), so the waves of a group
+                // may branch apart. Exact, where the next form is the approximate one of
+                // local waves (half-tile results: bands across characters, #95).
                 let multi = native.wave64
                     && lower::host_max_wave() == 32
                     && matches!(native.io, crate::native::StageIo::Cs(cs)
@@ -895,13 +965,44 @@ fn emit_forms(
                 }
             }
         }
+        // `VICTORY_WAVE_WIDE=last` (fxceless/victory-fork pull request #1141, by way of
+        // Dathinel/victory-4gb f98dcd0c): the wave-wide form, but only for programs every form
+        // here and every retry of [`emit`] leaves refused (this runs in [`emit`]'s last pass,
+        // [`WIDE_LAST`]), so the programs the other forms take keep their barrier-free
+        // form. A group of several console waves meets per console wave
+        // ([`lower::with_half_meets`]), as with `VICTORY_WAVE_WIDE=1`: a group barrier inside
+        // a branch its waves take apart would wait for ever.
+        if last && !wide_on {
+            let deep_on = std::env::var_os("VICTORY_WAVE_DEEP_SKIPS").is_some_and(|v| v == "1");
+            let deep = if deep_on { form("without skips, scalars followed", ir::without_skips(p, true)) } else { None };
+            let bases = [
+                deep.as_ref().map(|f| &f.0),
+                forms[1].1.as_ref().map(|f| &f.0),
+                forms[0].1.as_ref().map(|f| &f.0),
+                Some(p),
+            ];
+            if let Some(base) = bases.into_iter().flatten().next() {
+                let multi = matches!(native.io, crate::native::StageIo::Cs(cs)
+                    if (128..=1024).contains(&cs.threads.iter().product::<u32>())
+                        && cs.threads.iter().product::<u32>() % 64 == 0);
+                let again = if multi {
+                    lower::with_half_meets(|| widen(c, native, base, why, false))
+                } else {
+                    widen(c, native, base, why, false)
+                };
+                report("wave-wide branches (last)", &again);
+                if done(&again) {
+                    return again.map(|(shader, _)| shader);
+                }
+            }
+        }
     }
     // SCC of a mask operation joined with a scalar test behind a per-lane skip (the 32-lane
     // trace programs): right once the wave takes that skip together ([`widen`]; the
     // lowering has named the skipped blocks).
     let original = match original {
         Err(ShaderError::Unsupported { what, .. })
-            if native.stage == HwStage::Cs && what == lower::LANE_MASK && wide_on =>
+            if native.stage == HwStage::Cs && what == lower::LANE_MASK && (wide_on || last) =>
         {
             let again = widen(c, native, p, std::env::var_os("VICTORY_WAVE_WHY").is_some(), false);
             match again {
@@ -1152,6 +1253,7 @@ fn emit_program(
         root_uavs: l.root_uavs,
         root_indexed_views: res.root_indexed_views.clone(),
         half_views: l.half_views,
+        code_table: l.code_table,
     };
     Ok((shader, wave_size))
 }
@@ -1984,6 +2086,7 @@ mod tests {
             root_uavs: Vec::new(),
             root_indexed_views: Vec::new(),
             half_views: Vec::new(),
+            code_table: Vec::new(),
         };
         let file = |var: &str, stage| {
             std::env::var(var).ok().map(|p| super::HostShader {
@@ -1997,6 +2100,7 @@ mod tests {
                 root_uavs: Vec::new(),
                 root_indexed_views: Vec::new(),
                 half_views: Vec::new(),
+                code_table: Vec::new(),
             })
         };
         let ps = file("VICTORY_REF_PS", crate::HwStage::Ps).unwrap_or(ps);
@@ -2607,6 +2711,7 @@ mod tests {
             root_uavs: l.root_uavs,
             root_indexed_views: Vec::new(),
             half_views: l.half_views,
+            code_table: Vec::new(),
         };
         let (root, pso) = host.compute_pipeline(&cs).unwrap();
         // Twelve dwords: the loads below run across the view's end.
@@ -2742,6 +2847,7 @@ mod tests {
                 root_srvs: l.root_srvs,
                 root_uavs: l.root_uavs,
                 root_indexed_views: Vec::new(),
+                code_table: Vec::new(),
             };
             let (root, pso) = host.compute_pipeline(&cs).unwrap();
             let views: Vec<super::host::View> = if raw {
@@ -2769,6 +2875,142 @@ mod tests {
             // The UAV is written where the program reads it: its twin with the switch.
             let got = out.iter().find(|o| o[..5].iter().any(|&w| w != 0)).map(|o| o[..5].to_vec());
             assert_eq!(got.as_deref(), Some(&want[..]), "switch {raw}: {out:x?}");
+        }
+    }
+
+    // Exercise the fixup with independent q/den/num, not only a complete
+    // division sequence: the important q=NaN corner cannot be assumed away.
+    fn div_fixup_corner_fixture() -> super::lower::Lowered {
+        let words: &[u32] = &[
+            0xBE85_0380,
+            0xF408_0202, 0xFA00_0000,
+            0xF408_0302, 0xFA00_0020,
+            0x340E_0084, // v7 = 16 * lane
+            0xE038_1000, 0x8002_0107, // load v1..v4 (q, denominator, numerator, pad)
+            0xD55F_0001, 0x040E_0501, // fixup v1, v1, v2, v3
+            0x340E_0082,
+            0xE070_1000, 0x8003_0107,
+            0xBF81_0000,
+        ];
+        let native = super::NativeProgram {
+            stage: super::HwStage::Cs,
+            wave64: false,
+            vgprs: 9,
+            layout: vec![
+                crate::RootParam {
+                    root: crate::RootType::Constants,
+                    table_offset_dwords: 0,
+                    sgprs: 4,
+                    base_register: 0,
+                    user_data: 0,
+                    slot: 0,
+                },
+                crate::RootParam {
+                    root: crate::RootType::Table,
+                    table_offset_dwords: 0,
+                    sgprs: 1,
+                    base_register: 0,
+                    user_data: 4,
+                    slot: 1,
+                },
+            ],
+            used: vec![
+                crate::UsedResource {
+                    kind: crate::ResourceType::Srv,
+                    root: crate::RootType::Table,
+                    table_offset_dwords: 0,
+                    lower_bound: 0,
+                    stride: 4,
+                    dwords: 4,
+                    user_data: 4,
+                    slot: 1,
+                },
+                crate::UsedResource {
+                    kind: crate::ResourceType::Uav,
+                    root: crate::RootType::Table,
+                    table_offset_dwords: 8,
+                    lower_bound: 0,
+                    stride: 4,
+                    dwords: 4,
+                    user_data: 4,
+                    slot: 1,
+                },
+            ],
+            io: crate::native::StageIo::Cs(crate::native::ComputeIo {
+                rsrc2: 5 << 1,
+                threads: [12, 1, 1],
+            }),
+            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        };
+        let p = crate::ir::build(&native.code, native.wave64, native.vgprs).unwrap();
+        let res = crate::resource::track(&p, &native.layout, native.stage, None).unwrap();
+        let io = crate::io::raise(&p, &native).unwrap();
+        let st = crate::structure::structure(&p).unwrap();
+        super::lower::lower(&super::lower::Parts {
+            native: &native,
+            p: &p,
+            st: &st,
+            io: &io,
+            res: &res,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            prims: Vec::new(),
+            mesh_stride: 0,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn div_fixup_corner_program_lowers_without_gpu() {
+        let l = div_fixup_corner_fixture();
+        assert!(!l.dxil.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires an explicitly available D3D12 adapter"]
+    fn div_fixup_corner_program_executes_on_gpu() {
+        let l = div_fixup_corner_fixture();
+        let dxil = l.dxil;
+        let host = super::host::Host::new(false).expect("D3D12 adapter required for this test");
+        let cs = super::HostShader {
+            stage: super::HwStage::Cs,
+            dxil,
+            user_data: l.user_data,
+            samplers: Vec::new(),
+            static_samplers: Vec::new(),
+            root_cbvs: l.root_cbvs,
+            root_srvs: l.root_srvs,
+            root_uavs: l.root_uavs,
+            root_indexed_views: Vec::new(),
+            code_table: Vec::new(),
+        };
+        let (root, pso) = host.compute_pipeline(&cs).unwrap();
+        let cases: [(u32, u32, u32, u32); 12] = [
+            (0x7fc00000, 0x3f800000, 0x00000000, 0x00000000),
+            (0x7fc00000, 0xbf800000, 0x00000000, 0x80000000),
+            (0x7fc00000, 0xbf800000, 0x80000000, 0x00000000),
+            (0x7fc00000, 0x7f800000, 0x3f800000, 0x00000000),
+            (0x7fc00000, 0xff800000, 0x40400000, 0x80000000),
+            (0x7fc00000, 0x00000000, 0x3f800000, 0x7f800000),
+            (0x7fc00000, 0x3f800000, 0x7f800000, 0x7f800000),
+            (0x7fc00000, 0x3f800000, 0x3f800000, 0x7f800000),
+            (0x7fc00000, 0x00000000, 0x00000000, 0xffc00000),
+            (0x7fc00000, 0x7f800000, 0x7f800000, 0xffc00000),
+            (0x40000000, 0x3f800000, 0x7fa00000, 0x7fe00000),
+            (0x40000000, 0xffa00000, 0x3f800000, 0xffe00000),
+        ];
+        let inputs: Vec<u32> = cases.iter().flat_map(|&(q, d, n, _)| [q, d, n, 0]).collect();
+        let out = host.dispatch(&root, &pso, &super::host::Dispatch {
+            roots: vec![(0, super::host::Root::Constants(vec![0, 0, 0, 0, 0]))],
+            views: &[
+                super::host::View::Buffer { data: &inputs, stride: super::host::Stride::Raw },
+                super::host::View::RawUav(64),
+            ],
+            samplers: &[], groups: [1, 1, 1],
+        }).unwrap();
+        for (i, case) in cases.iter().enumerate() {
+            assert_eq!(out[0][i], case.3, "q={:#010x} den={:#010x} num={:#010x}", case.0, case.1, case.2);
         }
     }
 
@@ -2890,6 +3132,7 @@ mod tests {
                 root_uavs: l.root_uavs,
                 root_indexed_views: Vec::new(),
                 half_views: l.half_views,
+                code_table: Vec::new(),
             };
             let (root, pso) = host.compute_pipeline(&cs).unwrap();
             let inputs: Vec<u32> = [
@@ -3306,6 +3549,7 @@ mod barycentric_tests {
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
             root_indexed_views: Vec::new(),
+            code_table: Vec::new(),
         };
         validate(&vs);
         // One triangle covers an 8x8 target, with attribute values 2, 6, 10.

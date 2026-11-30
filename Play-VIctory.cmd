@@ -31,7 +31,6 @@ if not exist "%runner%" (
 if not defined VICTORY_AMBIENT_AIR set "VICTORY_AMBIENT_AIR=1.5"
 if not defined VICTORY_CACHE_DIR set "VICTORY_CACHE_DIR=%LOCALAPPDATA%\VIctory\cache-pareto"
 if not defined VICTORY_TEXTURE_NO_WAIT set "VICTORY_TEXTURE_NO_WAIT=1"
-if not defined VICTORY_RELAY set "VICTORY_RELAY=2"
 if not defined VICTORY_WIDE_BACK set "VICTORY_WIDE_BACK=1"
 if not defined VICTORY_CARD_REHASH_RUNS set "VICTORY_CARD_REHASH_RUNS=1"
 if not defined VICTORY_JOIN_COPIES set "VICTORY_JOIN_COPIES=1"
@@ -74,14 +73,9 @@ if not defined VICTORY_POKE set "VICTORY_POKE=b99f876b74d4a77f@71b6330:1"
 if not defined VICTORY_LOG if not defined RUST_LOG set "VICTORY_LOG=warn"
 rem Series X, not S: on an 8 GB card series-s drops the head/skin meshes (faces
 rem render as eyes and teeth only); series-x renders them. Verified 2026-11-26.
-rem Every session logs to logs\session-<date>-<time>.log beside this launcher
-rem (the newest 20 are kept), so a run can be looked at after the window is
-rem closed. Set VICTORY_LOG_FILE yourself to log elsewhere.
-if not defined VICTORY_LOG_FILE (
-  if not exist "%~dp0logs" mkdir "%~dp0logs"
-  for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "VICTORY_LOG_FILE=%~dp0logs\session-%%t.log"
-  powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%~dp0logs' -Filter 'session-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 19 | Remove-Item -Force"
-)
-echo Logging to "%VICTORY_LOG_FILE%"
+rem Every session logs to logs\session-<date>-<time>.log (UTC) beside this
+rem launcher (victory.exe keeps the newest 20), so a run can be looked at after
+rem the window is closed. Set VICTORY_LOG_FILE or VICTORY_LOG_DIR to log elsewhere.
+if not defined VICTORY_LOG_FILE if not defined VICTORY_LOG_DIR set "VICTORY_LOG_DIR=%~dp0logs"
 "%runner%" run "%VICTORY_GAME_DIR%\game_scarlett_master.exe" --console series-x --execute
 exit /b %errorlevel%

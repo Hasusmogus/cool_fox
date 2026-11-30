@@ -8,6 +8,46 @@ Experimental compatibility layer and shader translation runtime for running Xbox
 
 ---
 
+## Quick Start (Prebuilt Release — Low-End & 4 GB VRAM Ready)
+
+No Rust toolchain or Visual Studio required on **Windows 11**. On **Windows 10** the prebuilt release does not run (its D3D12 has no shader model 6.6 bindless heaps): build from source with the Agility SDK instead, see [Build from Source](#build-from-source).
+
+1. Download `cool_fox-windows-x64.zip` from [**Releases**](https://github.com/DoubleGhosty/cool_fox/releases) and extract it.
+2. Copy `victory.example.toml` to `victory.toml` and set `game_dir` to your title folder (or set `VICTORY_GAME_DIR`).
+3. Run the launcher for your card's video memory:
+   - **4 GB:** `.\Play-VIctory-4GB.cmd` *(Series S profile, reduced card buffers)*
+   - **8 to 12 GB, NVIDIA or AMD:** `.\Play-VIctory.cmd`
+   - **16 GB and more, NVIDIA or AMD (new, feedback welcome):** `.\Play-VIctory-16GB.cmd`
+   - **AMD, 16 GB and more:** `.\Play-VIctory-AMD.cmd` also works (renderer port 5, recorded command lists and parallel submission on)
+
+   The first start after an update translates the shaders again, so loading takes longer once.
+
+> **Note:** Requires a Direct3D 12 GPU with **Shader Model 6.6 and Mesh Shaders** (older architectures without hardware Mesh Shaders, such as Polaris / RX 580, are not supported).
+
+### Verify the download
+
+The archive is built by GitHub Actions from this repository's source (`.github/workflows/release.yml`). You can check that what you downloaded is that build:
+
+```powershell
+# 1. The checksum: compare with cool_fox-windows-x64.zip.sha256 on the release page.
+Get-FileHash .\cool_fox-windows-x64.zip -Algorithm SHA256
+# 2. GitHub's signed build provenance (needs the GitHub CLI, `gh`):
+gh attestation verify .\cool_fox-windows-x64.zip -R DoubleGhosty/cool_fox
+```
+
+---
+
+## Measured Gains & Hardware Reports
+
+- **4 GB VRAM Profile (`Play-VIctory-4GB.cmd`):** Series S profile with reduced card buffers. With `scripts\play.ps1 -SkipRayWork` the ray-tracing preparation passes are left out too, cutting GPU card time from **128 ms to 67 ms** on an **RTX 3050 4 GB** (#113).
+- **On-Demand Mip Levels (`VICTORY_LEVELS_ON_DEMAND=1`):** Allocates card memory only for texture mip levels the title holds, saving **up to 3 GB of VRAM**.
+- **Renderer Ports (`PORT_GUARD` + `PORT_JOURNAL`):** Enabled by default in all launchers, saving **2–5 ms per frame** on tested GPUs (and **15–61 ms** RT stalls removed with `VICTORY_PORT_RT=1`).
+- **Community Fixes & Verified Runs:** Recent closed issues resolved blockers across **NVIDIA 32-lane** ([#129](https://github.com/DoubleGhosty/cool_fox/issues/129)), **16 GB VRAM / 32 GB RAM** ([#115](https://github.com/DoubleGhosty/cool_fox/issues/115)), **Wine / Proton** ([#114](https://github.com/DoubleGhosty/cool_fox/issues/114), [#116](https://github.com/DoubleGhosty/cool_fox/issues/116)), and **DXIL shader lowering** ([#106](https://github.com/DoubleGhosty/cool_fox/issues/106), [#111](https://github.com/DoubleGhosty/cool_fox/issues/111)).
+- **Fixed this week:** wrong sky and colours on a second start from the same cache ([#59](https://github.com/DoubleGhosty/cool_fox/issues/59)), the AMD shader compiler crash on RX 9070 XT ([#161](https://github.com/DoubleGhosty/cool_fox/issues/161)), the game's 30 s watchdog at world entry ([#80](https://github.com/DoubleGhosty/cool_fox/issues/80)), ~4 GB of video memory lost on Linux NVIDIA ([#140](https://github.com/DoubleGhosty/cool_fox/issues/140)), device losses on AMD RDNA 2 ([#139](https://github.com/DoubleGhosty/cool_fox/issues/139)), and twice the outdoor frame rate on AMD with renderer port 1 off ([#180](https://github.com/DoubleGhosty/cool_fox/issues/180)).
+- **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` via [**GPU Compatibility Report**](https://github.com/DoubleGhosty/cool_fox/issues/new?template=gpu-report.yml).
+
+---
+
 ## Key Features & Recent Improvements
 
 - **Pareto Memory Residency & 32 GB RAM Support:** Adaptive GPU memory residency limits, preventing WDDM paging exhaustion (`0x8007000E`) on 16–32 GB systems.
@@ -27,14 +67,20 @@ Experimental compatibility layer and shader translation runtime for running Xbox
 - **Custom Resolution, Scaling & Framerate:**
   - `VICTORY_OUTPUT=1920x1080` (or `2560x1440`) and `VICTORY_RENDER_SCALE=0.667..1.0`.
   - `VICTORY_FRAME_INTERVAL_MS=16.667` (60 FPS) or `8.333` (120 FPS) while keeping simulation timing at 1.00x.
+- **Defaults changed recently:**
+  - Hair strands are drawn by default (`VICTORY_HAIR=0` leaves them out).
+  - Pipelines from earlier runs are made at their first use, not while the world loads; this fixed the banded sky and missing clouds of a second start (`VICTORY_EARLY_LIST=1`: as before).
+  - On AMD cards of RDNA 2 and older the relay is off by default under Windows; it lost the device there (`VICTORY_RELAY=2` to turn it on).
+  - Cards with large budgets keep idle textures until 2 GiB is left free, instead of 12 % of the budget (#177).
+  - Every launcher holds the game's 30 s watchdog (`VICTORY_POKE`) so slow first frames don't end the run.
 - **Renderer Ports (Performance):**
   - `VICTORY_PORT_GUARD=1` and `VICTORY_PORT_JOURNAL=1` now enabled by default in launchers: write-guard lock sharing and journal splitting save 2–5 ms per frame on all tested GPUs.
-  - `VICTORY_PORT_CONSTANTS=1` and `VICTORY_PORT_CBV=1` remain opt-in for NVIDIA 8 GB stability; AMD users should use `Play-VIctory-AMD.cmd` which enables all ports.
+  - `VICTORY_PORT_CBV=1` (port 5) is on in `Play-VIctory-AMD.cmd` and opt-in elsewhere. `VICTORY_PORT_CONSTANTS=1` (port 1) is opt-in everywhere: on AMD cards it halves the frame rate outdoors (#180, #181, #171).
   - `VICTORY_LEVELS_ON_DEMAND=1` enabled by default: card memory allocated only for texture mip levels the title holds, saving up to 3 GB of VRAM.
 
 ---
 
-## How to Run
+## Build from Source
 
 ### Requirements
 - Windows 10/11 x64
@@ -85,7 +131,13 @@ that is switched off uses the original Xbox artwork. VIctory reads the
 original package and stores its two UI files in the VIctory cache. Set
 `VICTORY_DUALSENSE_PROMPTS=0` for Xbox artwork or `1` to force PlayStation artwork.
 
-For AMD Radeon GPUs (RX 7000+, 16 GB+ VRAM) with all renderer ports enabled:
+For cards with 16 GB or more, NVIDIA or AMD:
+
+```powershell
+.\Play-VIctory-16GB.cmd
+```
+
+For AMD Radeon GPUs (RX 7000+, 16 GB+ VRAM), with renderer ports 5, 6 and 7 on:
 
 ```powershell
 .\Play-VIctory-AMD.cmd
@@ -100,8 +152,9 @@ For 4 GB VRAM GPUs or low-memory systems:
 | Launcher | Target | Renderer Ports | Notes |
 |---|---|---|---|
 | `Play-VIctory.cmd` | NVIDIA + AMD, 8 GB+ | 6, 7 on; 1, 5 opt-in | Safe default for all GPUs |
-| `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 1, 5, 6, 7 all on | Maximum performance; all ports from top community forks |
+| `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 5, 6, 7 on; 1 opt-in | Port 1 off since it halved outdoor fps on three AMD cards (#180) |
 | `Play-VIctory-4GB.cmd` | 4 GB VRAM | 6, 7 on; 1, 5 off | Series S profile, reduced card buffers |
+| `Play-VIctory-16GB.cmd` | NVIDIA or AMD, 16 GB+ | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming; threads follow the CPU (was `Play-VIctory-RTX5070Ti.cmd`) |
 | `scripts\play.ps1` | Diagnostics | 6, 7 on; `-Safe` disables | Full logging; `-RayTracing` for RT |
 
 ### Diagnostics & Pre-warming
@@ -133,12 +186,12 @@ Commands, debugging switches, and technical notes are documented in [docs/README
 
 ## Performance Tuning (Renderer Ports)
 
-Each renderer port eliminates a class of per-frame CPU work. They are tested on AMD first and may have edge cases on NVIDIA with limited VRAM.
+Each renderer port eliminates a class of per-frame CPU work. "Default" is what the launchers set; each can be overridden before starting one.
 
 | Port | Switch | What it does | Saving | Default |
 |---|---|---|---|---|
-| 1 | `VICTORY_PORT_CONSTANTS=1` | Title's 174 MB constants heap read in place by the card; no uploads or fills | ~6 ms, ~17 MB/frame fewer copies | Off (8 GB NVIDIA: C++ exception #15) |
-| 5 | `VICTORY_PORT_CBV=1` | Constant buffers read as raw bytes; ~22,000 fills/frame eliminated | ~4.7 ms | Off (8 GB NVIDIA: dropped surfaces) |
+| 1 | `VICTORY_PORT_CONSTANTS=1` | Title's 174 MB constants heap read in place by the card; no uploads or fills | ~6 ms on an RTX 5070 Ti; on AMD it halves the frame rate outdoors (#180) | Off everywhere (8 GB NVIDIA: C++ exception #15; AMD: #180) |
+| 5 | `VICTORY_PORT_CBV=1` | Constant buffers read as raw bytes; ~22,000 fills/frame eliminated | ~4.7 ms | On in `Play-VIctory-AMD.cmd`; off elsewhere (8 GB NVIDIA: dropped surfaces) |
 | 6 | `VICTORY_PORT_GUARD=1` | Write-guard lock shared by faults and refreshes, one claim per 64 KiB block | ~2 ms | **On** |
 | 7 | `VICTORY_PORT_JOURNAL=1` | Journal notes split into 64 parts with their own locks; heaps synced at submit | ~1–3 ms | **On** |
 | RT | `VICTORY_PORT_RT=1` | Ray-tracing submission ordering optimized; fills forwarded from copies | Removes 15–61 ms stalls with RT on | Off |
@@ -195,6 +248,8 @@ This repository builds on the work of many contributors across the VIctory ecosy
 - **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes, cube gradients, sparse textures, and Wave64/DXIL passes.
 - **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**: ambient lighting, pipeline workers, and integer target blend protections.
 - **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**, **[myokex/victory-amd](https://github.com/myokex/victory-amd)**, **Geckomacabre**, and **cxy0072019-sketch**.
+- **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** and its contributors: loader and shader fixes carried in #159, the relay, pipeline-library and allocation-failure fixes, exact float max/min/median rewrites and translator speed-ups, ported with their authors (2026-11-29).
+- **[Dathinel/victory-4gb](https://github.com/Dathinel/victory-4gb)**: the 4 GB measurements on an RTX 3050 Laptop, `-SkipRayWork` and its list of ray-tracing preparation passes (#113), copy-wait diagnostics (#112), and fixes carried in #159.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was studied as reference; no XCL code is included.
 
 ---
