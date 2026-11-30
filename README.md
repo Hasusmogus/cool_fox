@@ -70,7 +70,7 @@ You can also build it yourself from source (below). Please don't turn your antiv
   - `VICTORY_FRAME_INTERVAL_MS=16.667` (60 FPS) or `8.333` (120 FPS) while keeping simulation timing at 1.00x.
 - **Renderer Ports (Performance):**
   - `VICTORY_PORT_GUARD=1` and `VICTORY_PORT_JOURNAL=1` now enabled by default in launchers: write-guard lock sharing and journal splitting save 2–5 ms per frame on all tested GPUs.
-  - `VICTORY_PORT_CONSTANTS=1` and `VICTORY_PORT_CBV=1` remain opt-in for NVIDIA 8 GB stability; AMD users should use `Play-VIctory-AMD.cmd` which enables all ports.
+  - `VICTORY_PORT_CBV=1` (port 5) is on in `Play-VIctory-AMD.cmd` and opt-in elsewhere. `VICTORY_PORT_CONSTANTS=1` (port 1) is opt-in everywhere: on AMD cards it halves the frame rate outdoors (#180, #181, #171).
   - `VICTORY_LEVELS_ON_DEMAND=1` enabled by default: card memory allocated only for texture mip levels the title holds, saving up to 3 GB of VRAM.
 
 ---
@@ -123,7 +123,7 @@ $env:VICTORY_GAME_DIR = 'D:\path\to\your\title'
 Or set `game_dir` in `victory.toml` (copied from `victory.example.toml`); every
 launcher reads it when `VICTORY_GAME_DIR` is not set.
 
-For AMD Radeon GPUs (RX 7000+, 16 GB+ VRAM) with all renderer ports enabled:
+For AMD Radeon GPUs (RX 7000+, 16 GB+ VRAM), with renderer ports 5, 6 and 7 on:
 
 ```powershell
 .\Play-VIctory-AMD.cmd
@@ -138,7 +138,7 @@ For 4 GB VRAM GPUs or low-memory systems:
 | Launcher | Target | Renderer Ports | Notes |
 |---|---|---|---|
 | `Play-VIctory.cmd` | NVIDIA + AMD, 8 GB+ | 6, 7 on; 1, 5 opt-in | Safe default for all GPUs |
-| `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 1, 5, 6, 7 all on | Maximum performance; all ports from top community forks |
+| `Play-VIctory-AMD.cmd` | AMD 16 GB+ | 5, 6, 7 on; 1 opt-in | Port 1 off since it halved outdoor fps on three AMD cards (#180) |
 | `Play-VIctory-4GB.cmd` | 4 GB VRAM | 6, 7 on; 1, 5 off | Series S profile, reduced card buffers |
 | `Play-VIctory-16GB.cmd` | NVIDIA or AMD, 16 GB+ | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming; threads follow the CPU (was `Play-VIctory-RTX5070Ti.cmd`) |
 | `scripts\play.ps1` | Diagnostics | 6, 7 on; `-Safe` disables | Full logging; `-RayTracing` for RT |
