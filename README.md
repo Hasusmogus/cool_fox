@@ -154,6 +154,15 @@ For 4 GB VRAM GPUs or low-memory systems:
 | `Play-VIctory-16GB.cmd` | NVIDIA or AMD, 16 GB+ | 6, 7 on; 1, 5 opt-in | Series X, native 4K output, 2 GB card buffers, async texture streaming; threads follow the CPU (was `Play-VIctory-RTX5070Ti.cmd`) |
 | `scripts\play.ps1` | Diagnostics | 6, 7 on; `-Safe` disables | Full logging; `-RayTracing` for RT |
 
+For an experimental performance comparison on Windows, run `.\Play-VIctory.cmd fast`.
+This enables consecutive GPU page mappings, threaded list translation, joined submissions,
+in-place constants, raw constant buffers and pipeline recording. The ordinary launcher and
+`pareto-residency` keep their previous settings. Some titles or drivers can lose geometry
+with the fast paths. Both commands default to Series X. To compare the same settings on
+Series S, set `$env:VICTORY_CONSOLE = 'series-s'` in PowerShell; set it back to `series-x`
+to return. Each `VICTORY_*` setting can still be overridden individually. In a rendering
+report, include the console, launcher argument and any overrides.
+
 Each `Play-VIctory*.cmd` launcher writes the session's log to
 `logs\session-<date>-<time>.log` beside it (the newest 20 are kept) and says
 where at startup; set `VICTORY_LOG_FILE` to log somewhere else. Attach that
