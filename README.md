@@ -96,6 +96,9 @@ cd cool_fox
 cargo build --release --locked -p victory
 ```
 
+On Linux (including NixOS), victory is cross-built with `cargo xwin` and run under
+Proton or Wine; see [docs/linux.md](docs/linux.md).
+
 On **Windows 10**, build with the D3D12 Agility SDK instead. Windows 10's own D3D12 has
 no shader model 6.6 bindless heaps, and root signatures then fail with `0x80070057`:
 

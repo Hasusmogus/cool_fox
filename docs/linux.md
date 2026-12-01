@@ -52,14 +52,17 @@ What it took, in the order it was found (each in its own code comment):
 
 - **The NVIDIA driver from RPM Fusion** (`akmod-nvidia`), not nouveau.
   vkd3d-proton needs shader model 6.6 and mesh shaders, which it gets from the
-  proprietary driver's Vulkan.
+  proprietary driver's Vulkan. On NixOS use `hardware.nvidia` (with
+  `nixpkgs.config.allowUnfree`) instead.
 - **umu-launcher**, to run Windows programs under Proton outside Steam. It is not
   in Fedora's own repositories: take it from its GitHub releases. With
   `PROTONPATH=GE-Proton` (the script's default) it downloads GE-Proton itself.
   For Steam's Proton instead, see step 4.
 - **Your own complete dump of the title**, outside this checkout.
 
-## 2. Build victory.exe on Fedora
+## 2. Build victory.exe
+
+### Fedora
 
 ```sh
 sudo dnf install clang llvm                       # clang-cl and llvm-lib for C parts of dependencies
@@ -77,6 +80,32 @@ the Windows SDK and CRT files, which come under Microsoft's license.
 For the diagnostics build (log lines, F3 panel, frame recording):
 `cargo xwin build --locked --profile diag -p victory --features diagnostics --target x86_64-pc-windows-msvc`,
 then point `VICTORY_EXE` at `target/x86_64-pc-windows-msvc/diag/victory.exe`.
+
+### NixOS
+
+The repository ships a flake with the pinned toolchain, `cargo-xwin`, clang and
+LLVM/lld:
+
+```sh
+nix develop          # or: direnv allow
+cargo xwin build --release --locked -p victory --target x86_64-pc-windows-msvc
+```
+
+The flake reads `rust-toolchain.toml`, so the channel, components and
+`x86_64-pc-windows-msvc` target match the other platforms. `cargo-xwin` downloads
+the Windows SDK and CRT into `~/.cache/cargo-xwin` on first use (they come under
+Microsoft's license); the shell's own packages are pure Nix.
+
+The platform-independent crates test natively:
+
+```sh
+cargo test --locked -p victory-core -p victory-formats -p victory-pipeline \
+    -p victory-shader -p victory-game -p xtask
+```
+
+To run the executable, take `umu-launcher` from nixpkgs (`nix shell
+nixpkgs#umu-launcher`, or add it to `environment.systemPackages`) and use
+`scripts/play-proton.sh` as below.
 
 ## 3. Start it
 
