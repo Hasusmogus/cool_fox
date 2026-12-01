@@ -471,7 +471,7 @@ pub(crate) fn port_journal() -> bool {
     }
     // Read here: the switch of renderer port #7.
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VICTORY_PORT_JOURNAL").is_ok_and(|v| v.trim() == "1"))
+    *ON.get_or_init(|| std::env::var("VICTORY_PORT_JOURNAL").is_ok_and(|v| matches!(v.trim(), "1" | "locks")))
 }
 
 #[cfg(test)]

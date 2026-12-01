@@ -36,7 +36,18 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// Whether the switch is on (`crate::watch::port_journal`).
 pub(crate) fn on() -> bool {
-    crate::watch::port_journal()
+    crate::watch::port_journal() || heaps_alone()
+}
+
+/// The heaps' records part alone (`VICTORY_PORT_JOURNAL=heaps`): the rounds
+/// asked for at the title's submit, without the journal's locks in parts.
+/// (`=locks`: the other part alone, `crate::watch::port_journal`.) With both
+/// (`=1`) two of four runs on an RTX 5060 under Proton copied 20 to 24 MB a
+/// frame back from the card where the others copied 2.4, from the first
+/// frame in the world on; the parts apart tell which of them it is.
+fn heaps_alone() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_PORT_JOURNAL").is_ok_and(|v| v.trim() == "heaps"))
 }
 
 // ---------------------------------------------------------------------------
