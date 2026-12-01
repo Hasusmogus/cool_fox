@@ -76,8 +76,14 @@ pub(crate) fn room(memory: Option<[u64; 4]>) {
             0
         } else if pressure {
             1
+        } else if crate::residency::limited_host_ram() {
+            // 32 GB of RAM or less: two (#150; on 16 GB the PC's memory ran
+            // out first, #156).
+            2
         } else {
-            limit
+            // No more than its own count: `limit` is the card's (up to
+            // 4 GiB of blocks), and these are the PC's memory.
+            STAGING_KEPT.min(limit)
         };
         pool.reclaim(tick, staging_limit, true);
     }
