@@ -204,6 +204,14 @@ if [[ -e /proc/driver/nvidia/version ]]; then
         # same freshly booted machine and build: 94 ms (the card 5-12 ms), 0.77 GB in the blocks.
         : "${VICTORY_CARD_BUDGET_MB:=$((card_mb * 55 / 100))}"
         export VICTORY_CARD_BUDGET_MB
+        # Up to 768 MB of title buffers' copies on the card (VICTORY_CARD_BUFFERS_MB; 512 there
+        # otherwise). With copies from 64 KiB on (VICTORY_CARD_BUFFERS_MIN_KB above) the prologue
+        # asks for 603 MB of them; at 512 the last buffers shaders write stayed in the PC's memory,
+        # where the CPU snapshotted and searched 66-75 MB of them a frame for what the shaders
+        # wrote. RTX 5060 8 GB, runs in turn: 2.9 MB looked through and 0.7 MB copied back a frame
+        # against 66-68 and 2.3-2.4; preparing 45.0 and 43.5 ms against 50.7 and 51.1.
+        : "${VICTORY_CARD_BUFFERS_MB:=768}"
+        export VICTORY_CARD_BUFFERS_MB
     fi
 fi
 
