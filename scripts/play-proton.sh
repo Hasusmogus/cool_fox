@@ -74,10 +74,15 @@ export VICTORY_LOG_FILE
 # (AMBIENT_SPECULAR=1). RTX 5060 prologue: 98.6 -> 84.4 ms a frame, and the cell, a room of
 # silhouettes before, lit. Not their VICTORY_CARD_BUFFERS_MB=1536 / CARD_WINDOWS_MB=1024: set for
 # 12 GB, on an 8 GB card the driver failed to map GPU memory and the PC froze.
+# VICTORY_CARD_AWAKE=0 (it was 1): the queue that keeps the card's clocks up between submissions
+# costs more than it gives here, as victory-linux-nvidia found on an RTX 5070 (~3 ms a frame).
+# RTX 5060, 2026-12-04, two interleaved pairs from a save in the open world, by draws a frame:
+# preparing 27-47 -> 23-35 ms in every group, the frame 1-3 ms shorter (41.6 -> 39.3 at 1,000-1,800
+# draws, 61.8 -> 59.5 at 4,200-6,000), the card 96-98 % busy either way.
 for setting in \
     VICTORY_AMBIENT_AIR=1.5 VICTORY_TEXTURE_NO_WAIT=1 VICTORY_WIDE_BACK=1 \
     VICTORY_CARD_REHASH_RUNS=1 VICTORY_JOIN_COPIES=1 VICTORY_INDIRECT_WINDOW=1 VICTORY_RELAY_COPY=1 \
-    VICTORY_CARD_STEPS=2 VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=1 VICTORY_CARD_AWAKE=1 \
+    VICTORY_CARD_STEPS=2 VICTORY_INDIRECT_BATCH=2 VICTORY_MAP_THREADS=1 VICTORY_CARD_AWAKE=0 \
     VICTORY_SHOW_AFTER=1 VICTORY_AMBIENT=1 VICTORY_THIN=1 VICTORY_JOIN_PARTS=0 \
     VICTORY_TEXTURE_GUARD=1 VICTORY_PORT_CONSTANTS=1 VICTORY_PORT_CBV=1 \
     VICTORY_UPLOAD_AHEAD=1 VICTORY_LEVELS_ON_DEMAND=1 VICTORY_CARD_BUFFERS_MIN_KB=64 \
