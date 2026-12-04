@@ -1,8 +1,12 @@
-# cool_fox (Linux / Proton, NVIDIA)
+# foxhole
 
-Experimental compatibility layer and shader translation runtime for Xbox Series (Scarlett / GDK) x64 executables on Direct3D 12. This repository develops and measures it on **Linux under Proton** with an **NVIDIA GeForce RTX 5060 (8 GB)**.
+Experimental compatibility layer and shader translation runtime for Xbox Series (Scarlett / GDK) x64 executables on Direct3D 12. The aim is for it to run well on **both Windows and Linux**. It is developed, tuned and measured on **Linux under Proton** with an **NVIDIA GeForce RTX 5060 (8 GB)**, and that is where it is furthest along.
 
-**A standalone repository.** The project began as a fork of `DoubleGhosty/cool_fox`, which is no longer online; since 2026-12-04 this repository is outside any fork network and is developed on its own. There is no upstream to send changes to, and nothing here is released as a binary. The Windows launchers and instructions further down are kept from the original and are not tested here.
+**A standalone repository.** foxhole was called `cool_fox` until 2026-12-04 and began as a fork of `DoubleGhosty/cool_fox`, which is no longer online. It is outside any fork network and developed on its own: there is no upstream to send changes to, and nothing here is released as a binary.
+
+**Under Proton.** The prologue on the test machine took about 99 ms a frame with the original settings and takes 60–71 ms now. That came from work aimed at Proton and NVIDIA's Linux driver: launcher defaults measured one by one (`scripts/play-proton.sh`), a wineserver patch for the title's memory views, clamping indirect draw records in batches, and paths that avoid what is expensive under Wine (changes of page protection, queries of the address space). See [docs/linux.md](docs/linux.md).
+
+**Under Windows.** The launchers and instructions further down are kept from the original project. They have not been run or measured since the split, so the figures on this page say nothing about Windows yet.
 
 > **Legal notice:** This repository contains no copyrighted game code, keys, assets, or executables. It does not provide or link to any third-party software, and does not instruct or encourage bypassing console protections. Use only with software you are legally entitled to run. All original code here is licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE) and [docs/asset-policy.md](docs/asset-policy.md)).
 
@@ -41,7 +45,7 @@ There is no prebuilt release: build from source.
 
 > **Note:** Requires a GPU with **Shader Model 6.6 and Mesh Shaders** through vkd3d-proton (on NVIDIA: the proprietary driver).
 
-Reports and questions: [issues](https://github.com/Hasusmogus/cool_fox/issues).
+Reports and questions: [issues](https://github.com/Hasusmogus/foxhole/issues).
 
 ---
 
@@ -55,7 +59,7 @@ Reports and questions: [issues](https://github.com/Hasusmogus/cool_fox/issues).
 - **Renderer Ports (`PORT_GUARD` + `PORT_JOURNAL`):** Enabled by default in all launchers, saving **2–5 ms per frame** on tested GPUs (and **15–61 ms** RT stalls removed with `VICTORY_PORT_RT=1`).
 - **Community Fixes & Verified Runs:** Recent closed issues resolved blockers across **NVIDIA 32-lane** (#129), **16 GB VRAM / 32 GB RAM** (#115), **Wine / Proton** (#114, #116), and **DXIL shader lowering** (#106, #111).
 - **Fixed this week:** wrong sky and colours on a second start from the same cache (#59), the AMD shader compiler crash on RX 9070 XT (#161), the game's 30 s watchdog at world entry (#80), ~4 GB of video memory lost on Linux NVIDIA (#140), device losses on AMD RDNA 2 (#139), and twice the outdoor frame rate on AMD with renderer port 1 off (#180).
-- **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` in an [issue](https://github.com/Hasusmogus/cool_fox/issues).
+- **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` in an [issue](https://github.com/Hasusmogus/foxhole/issues).
 
 ---
 
@@ -102,8 +106,8 @@ Reports and questions: [issues](https://github.com/Hasusmogus/cool_fox/issues).
 ### Build from Source
 
 ```powershell
-git clone https://github.com/Hasusmogus/cool_fox.git
-cd cool_fox
+git clone https://github.com/Hasusmogus/foxhole.git
+cd foxhole
 cargo build --release --locked -p victory
 ```
 
@@ -256,7 +260,7 @@ The [portwatch-vi.xyz](https://portwatch-vi.xyz/#top) tracker ranks compatibilit
 | fxceless/victory-fork | NVIDIA | Shader cleanup passes, levels on demand, lookup cache, async submit |
 | avatarmanz | AMD | Multi-threaded recording, renderer ports, frame record & replay |
 
-Techniques from these projects not yet in `cool_fox` that are under investigation:
+Techniques from these projects not yet in foxhole that are under investigation:
 - **Unified memory layer** (Kelvaroq): serve GPU lookups from game memory with no copy, reducing per-frame copies from >100 MB to <8 MB.
 - **Async present** (Kelvaroq): pipeline up to 2 frames ahead, decoupling CPU submission from GPU completion.
 - **Descriptor-table patching** (Belobug): stores report the slots they write instead of scanning ~600,000 slots per frame.
