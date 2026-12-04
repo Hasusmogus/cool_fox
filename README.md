@@ -20,11 +20,11 @@ Test machine: Fedora, Xeon W-1390P (8 cores), 62 GB RAM, RTX 5060 8 GB, GE-Proto
 |---|---|
 | Prologue, first rooms | 64–71 ms (73–93 ms with `VICTORY_FAST_CLAMPS=0`) |
 | Prologue, the heavy cutscene (4,400–6,200 draws a frame) | 60–65 ms (78–85 ms with `VICTORY_FAST_CLAMPS=0`) |
-| Open world after the prologue, 1,000–1,800 draws a frame | 38–41 ms |
-| Open world after the prologue, 3,000–6,000 draws a frame | 53–64 ms |
+| Cutscenes after the prologue (the release from prison, the opening of chapter 1), 1,000–1,800 draws a frame | 38–41 ms (35–36 ms with `VICTORY_RENDER_SCALE=0.5`) |
+| The same cutscenes, 3,000–6,000 draws a frame | 53–64 ms |
 | Driving (5,200–8,900 draws a frame) | 120–155 ms, measured with a per-record check running, which is about the speed with `VICTORY_FAST_CLAMPS=0`; not yet measured with the default |
 
-- **The goal is a steady 30 fps.** It is not reached: the thread that prepares submissions and the card are each near 50 ms a frame in the prologue, in the open world the card is the limit (96–98 % busy), and the driving scenes are heavier still.
+- **The goal is a steady 30 fps.** It is not reached: the thread that prepares submissions and the card are each near 50 ms a frame in the prologue, in the cutscenes after it the card's per-pixel work is the limit in the lighter shots (a render scale of 0.5 instead of 2/3 takes 5 ms off them), and the driving scenes are heavier still. Gameplay in the open world has not been measured with the current defaults. The title caps itself at 30 fps (33.3 ms).
 - **8 GB of card memory are full in the open world.** Textures then wait for memory: distant trees turn bright green until the camera is close. NVIDIA's driver can log allocation failures, and after a session that ran through them the next start gets no D3D12 device until a reboot.
 - The keep-awake queue is off by default since 2026-12-04 (`VICTORY_CARD_AWAKE=0`): preparing a frame took 3–10 ms less without it, the frame 1–3 ms.
 - From `dfmbrollins/victory-linux-nvidia`'s `linux` branch, merged 2026-12-04: holes in title memory remembered for a second, a fix to shader constant tables, and smaller CPU-side changes. Here they save 2–5 ms of preparing in light scenes and no card memory.
