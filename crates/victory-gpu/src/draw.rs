@@ -5278,6 +5278,17 @@ impl State {
         if batch.is_some() {
             self.window = None;
         }
+        // The check of a batched record read in place
+        // (`VICTORY_BATCH_VERIFY=1`).
+        if in_place
+            && crate::indirect::verify_on()
+            && let Some((scratch, at)) = &batch
+            && crate::indirect::verify(list, (&args.buffer, args.offset(arguments)), (scratch, *at), kind)
+        {
+            list.keep(&args.buffer);
+            self.host_pipeline = 0;
+            self.host_roots[1] = 0;
+        }
         // A window of records clamped in one pass (`windows`): for single
         // records without a count buffer, drawn by shaders that store to no
         // buffer. Anything else ends the window: it uses the scratch buffer

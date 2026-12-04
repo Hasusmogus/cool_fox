@@ -650,6 +650,145 @@ fn clamp_after_wait() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_CLAMP_AFTER_WAIT").is_some_and(|v| v == "1"))
 }
 
+/// Whether every record read in place (renderer port 1) that a batch
+/// clamped is read again right before its execution, after a wait for
+/// every earlier shader write (where a clamp of its own would have read
+/// it), and compared with what the batch clamped ahead
+/// (`VICTORY_BATCH_VERIFY=1`, with `VICTORY_PORT_CONSTANTS_ORDER_ALONE=0`).
+/// A check, not a setting: it costs the waits the batch saves. The counts
+/// come with the frame line (`crate::host`): records that differ were
+/// written between the batch's pass and their execution, which is what the
+/// boat mission's palms went missing by (`crate::draw::in_place_alone`).
+pub(crate) fn verify_on() -> bool {
+    verify_mode() > 0
+}
+
+/// `VICTORY_BATCH_VERIFY`: 1 the check; 2 its own control, which compares
+/// each record with the place one word after its own, so that nearly every
+/// record must be told as differing if the check reads what it should.
+fn verify_mode() -> u8 {
+    static ON: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("VICTORY_BATCH_VERIFY").as_deref() {
+        Ok("1") => 1,
+        Ok("2") => 2,
+        _ => 0,
+    })
+}
+
+/// The check of [`verify_on`]: the record now, bounded as the clamps bound
+/// it (not by the budget), against its place in the batch's scratch buffer.
+/// In the budget's words: 5 the records checked, 6 those that differ, 7
+/// those whose first word differs, 8 those of them that are mesh records.
+const VERIFY_SOURCE: &str = r#"
+cbuffer Record : register(b0) {
+    uint src_at;
+    uint slot_at;
+    uint words;
+    uint kind;
+    uint unused0;
+    uint unused1;
+};
+ByteAddressBuffer src_args : register(t0);
+ByteAddressBuffer slot_args : register(t1);
+RWStructuredBuffer<uint> budget : register(u1);
+[numthreads(1, 1, 1)]
+void main() {
+    uint now[5] = {0, 0, 0, 0, 0};
+    uint n = min(words, 5);
+    for (uint w = 0; w < n; w++) {
+        now[w] = src_args.Load(src_at + w * 4);
+    }
+    if (kind <= 1) {
+        if (now[0] >= 1u << 23) {
+            now[0] = 0;
+            now[1] = 0;
+        }
+        now[1] = min(now[1], (1u << 26) / max(now[0], 1u));
+    } else if (kind > 2) {
+        if (now[0] > 65535u) {
+            now[0] = 0;
+            now[1] = 0;
+            now[2] = 0;
+        }
+        now[1] = min(now[1], 1u);
+        now[2] = min(now[2], 1u);
+    }
+    uint differs = 0;
+    uint first = 0;
+    for (uint s = 0; s < n; s++) {
+        if (slot_args.Load(slot_at + s * 4) != now[s]) {
+            differs = 1;
+            if (s == 0) {
+                first = 1;
+            }
+        }
+    }
+    uint was;
+    InterlockedAdd(budget[5], 1, was);
+    if (differs != 0) {
+        InterlockedAdd(budget[6], 1, was);
+    }
+    if (first != 0) {
+        InterlockedAdd(budget[7], 1, was);
+        if (kind > 2) {
+            InterlockedAdd(budget[8], 1, was);
+        }
+    }
+}
+"#;
+
+fn verify_clamp() -> Option<&'static Clamp> {
+    static CLAMP: std::sync::OnceLock<Option<Clamp>> = std::sync::OnceLock::new();
+    CLAMP
+        .get_or_init(|| {
+            let made = host().ok_or_else(windows::core::Error::empty).and_then(|h| make_from(&h.device, VERIFY_SOURCE));
+            match made {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    tracing::warn!(error = %e, "no batch check (VICTORY_BATCH_VERIFY)");
+                    None
+                }
+            }
+        })
+        .as_ref()
+}
+
+/// Records the check of [`verify_on`] in `list` for the record of `kind`
+/// at `src` (a buffer and the offset in it), clamped by a batch into
+/// `slot`. Replaces the list's compute root signature and pipeline
+/// (callers bind theirs after). Whether it was recorded.
+pub(crate) fn verify(list: &HostList, src: (&ID3D12Resource, u64), slot: (&ID3D12Resource, u64), kind: u32) -> bool {
+    let (Some(c), Some(budget), Some(words)) = (verify_clamp(), list.budget(), batch::words(kind)) else {
+        return false;
+    };
+    // SAFETY: live buffers.
+    let (src_base, slot_base) = unsafe { (src.0.GetGPUVirtualAddress(), slot.0.GetGPUVirtualAddress()) };
+    let (Some(src_gpu), Some(slot_gpu)) = (src_base.checked_add(src.1), slot_base.checked_add(slot.1)) else {
+        return false;
+    };
+    if !src_gpu.is_multiple_of(4) || !slot_gpu.is_multiple_of(4) {
+        return false;
+    }
+    let constants = [0u32, if verify_mode() == 2 { 4 } else { 0 }, words, kind, 0, 0];
+    // SAFETY: an open list; our root signature and pipeline; live buffers,
+    // kept by the list (the record's by its refresh, the scratch buffer as
+    // the batch's). The wait is the one a clamp of the record's own starts
+    // with.
+    unsafe {
+        list.list.ResourceBarrier(&[uav_barrier()]);
+        list.list.SetComputeRootSignature(&c.root);
+        list.list.SetPipelineState(&c.pso);
+        list.list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
+        list.list.SetComputeRootShaderResourceView(1, src_gpu);
+        list.list.SetComputeRootShaderResourceView(2, slot_gpu);
+        list.list.SetComputeRootUnorderedAccessView(3, budget);
+        list.list.SetComputeRootUnorderedAccessView(4, budget);
+        list.list.Dispatch(1, 1, 1);
+        list.list.ResourceBarrier(&[uav_barrier()]);
+    }
+    true
+}
+
 /// The batched clamp's pipeline ([`batch`]).
 fn batch_clamp() -> Option<&'static Clamp> {
     static CLAMP: std::sync::OnceLock<Option<Clamp>> = std::sync::OnceLock::new();
