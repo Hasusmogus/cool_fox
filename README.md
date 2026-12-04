@@ -14,13 +14,13 @@ Test machine: Fedora, Xeon W-1390P (8 cores), 62 GB RAM, RTX 5060 8 GB, GE-Proto
 
 | Scene | Frame time |
 |---|---|
-| Prologue, first rooms | 73–93 ms with the launcher's defaults; 64–71 ms with `VICTORY_FAST_CLAMPS=1` |
-| Prologue, the heavy cutscene (4,400–6,200 draws a frame) | 78–85 ms; 60–65 ms with `VICTORY_FAST_CLAMPS=1` |
-| Driving (5,200–8,900 draws a frame) | 120–155 ms, measured with a per-record check running, which is about the defaults' speed |
+| Prologue, first rooms | 64–71 ms (73–93 ms with `VICTORY_FAST_CLAMPS=0`) |
+| Prologue, the heavy cutscene (4,400–6,200 draws a frame) | 60–65 ms (78–85 ms with `VICTORY_FAST_CLAMPS=0`) |
+| Driving (5,200–8,900 draws a frame) | 120–155 ms, measured with a per-record check running, which is about the speed with `VICTORY_FAST_CLAMPS=0`; not yet measured with the default |
 
 - **The goal is a steady 30 fps.** It is not reached: the thread that prepares submissions and the card are each near 50 ms a frame in the prologue, and the driving scenes are heavier still.
 - **8 GB of card memory are full in the open world.** NVIDIA's driver then logs allocation failures, and after a session that ran through them the next start gets no D3D12 device until a reboot.
-- `VICTORY_FAST_CLAMPS=1` is opt-in: it clamps indirect draw records read in place in batches. A flicker of palms and trees was reported with it in one cutscene of the original project; `VICTORY_BATCH_VERIFY=1` reads every such record again before its draw and counts those that differ (none in the prologue and through that cutscene here; the look without the check is still being confirmed).
+- `VICTORY_FAST_CLAMPS` is on by default since 2026-12-04 (`=0` turns it off): indirect draw records read in place are clamped in batches. It had been opt-in for a flicker of palms and trees reported in one cutscene on the original project's machine. Here `VICTORY_BATCH_VERIFY=1`, which reads every such record again before its draw and counts those that differ, found none in the prologue or in a 17-minute session through that cutscene, and the cutscene looked right with the batches alone.
 
 ## Quick start (Linux)
 
