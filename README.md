@@ -2,7 +2,7 @@
 
 Experimental compatibility layer and shader translation runtime for Xbox Series (Scarlett / GDK) x64 executables on Direct3D 12. This repository develops and measures it on **Linux under Proton** with an **NVIDIA GeForce RTX 5060 (8 GB)**.
 
-**An independent continuation.** The project began as a fork of `DoubleGhosty/cool_fox`, which is no longer online. Development goes on here on its own: there is no upstream to send changes to, and nothing here is released as a binary. The Windows launchers and instructions further down are kept from the original and are not tested here.
+**A standalone repository.** The project began as a fork of `DoubleGhosty/cool_fox`, which is no longer online; since 2026-12-04 this repository is outside any fork network and is developed on its own. There is no upstream to send changes to, and nothing here is released as a binary. The Windows launchers and instructions further down are kept from the original and are not tested here.
 
 > **Legal notice:** This repository contains no copyrighted game code, keys, assets, or executables. It does not provide or link to any third-party software, and does not instruct or encourage bypassing console protections. Use only with software you are legally entitled to run. All original code here is licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE) and [docs/asset-policy.md](docs/asset-policy.md)).
 
@@ -16,10 +16,14 @@ Test machine: Fedora, Xeon W-1390P (8 cores), 62 GB RAM, RTX 5060 8 GB, GE-Proto
 |---|---|
 | Prologue, first rooms | 64–71 ms (73–93 ms with `VICTORY_FAST_CLAMPS=0`) |
 | Prologue, the heavy cutscene (4,400–6,200 draws a frame) | 60–65 ms (78–85 ms with `VICTORY_FAST_CLAMPS=0`) |
+| Open world after the prologue, 1,000–1,800 draws a frame | 38–41 ms |
+| Open world after the prologue, 3,000–6,000 draws a frame | 53–64 ms |
 | Driving (5,200–8,900 draws a frame) | 120–155 ms, measured with a per-record check running, which is about the speed with `VICTORY_FAST_CLAMPS=0`; not yet measured with the default |
 
-- **The goal is a steady 30 fps.** It is not reached: the thread that prepares submissions and the card are each near 50 ms a frame in the prologue, and the driving scenes are heavier still.
-- **8 GB of card memory are full in the open world.** NVIDIA's driver then logs allocation failures, and after a session that ran through them the next start gets no D3D12 device until a reboot.
+- **The goal is a steady 30 fps.** It is not reached: the thread that prepares submissions and the card are each near 50 ms a frame in the prologue, in the open world the card is the limit (96–98 % busy), and the driving scenes are heavier still.
+- **8 GB of card memory are full in the open world.** Textures then wait for memory: distant trees turn bright green until the camera is close. NVIDIA's driver can log allocation failures, and after a session that ran through them the next start gets no D3D12 device until a reboot.
+- The keep-awake queue is off by default since 2026-12-04 (`VICTORY_CARD_AWAKE=0`): preparing a frame took 3–10 ms less without it, the frame 1–3 ms.
+- From `dfmbrollins/victory-linux-nvidia`'s `linux` branch, merged 2026-12-04: holes in title memory remembered for a second, a fix to shader constant tables, and smaller CPU-side changes. Here they save 2–5 ms of preparing in light scenes and no card memory.
 - `VICTORY_FAST_CLAMPS` is on by default since 2026-12-04 (`=0` turns it off): indirect draw records read in place are clamped in batches. It had been opt-in for a flicker of palms and trees reported in one cutscene on the original project's machine. Here `VICTORY_BATCH_VERIFY=1`, which reads every such record again before its draw and counts those that differ, found none in the prologue or in a 17-minute session through that cutscene, and the cutscene looked right with the batches alone.
 
 ## Quick start (Linux)
@@ -49,8 +53,8 @@ Reports and questions: [issues](https://github.com/Hasusmogus/cool_fox/issues).
 - **4 GB VRAM Profile (`Play-VIctory-4GB.cmd`):** Series S profile with reduced card buffers. With `scripts\play.ps1 -SkipRayWork` the ray-tracing preparation passes are left out too, cutting GPU card time from **128 ms to 67 ms** on an **RTX 3050 4 GB** (#113).
 - **On-Demand Mip Levels (`VICTORY_LEVELS_ON_DEMAND=1`):** Allocates card memory only for texture mip levels the title holds, saving **up to 3 GB of VRAM**.
 - **Renderer Ports (`PORT_GUARD` + `PORT_JOURNAL`):** Enabled by default in all launchers, saving **2–5 ms per frame** on tested GPUs (and **15–61 ms** RT stalls removed with `VICTORY_PORT_RT=1`).
-- **Community Fixes & Verified Runs:** Recent closed issues resolved blockers across **NVIDIA 32-lane** ([#129](https://github.com/DoubleGhosty/cool_fox/issues/129)), **16 GB VRAM / 32 GB RAM** ([#115](https://github.com/DoubleGhosty/cool_fox/issues/115)), **Wine / Proton** ([#114](https://github.com/DoubleGhosty/cool_fox/issues/114), [#116](https://github.com/DoubleGhosty/cool_fox/issues/116)), and **DXIL shader lowering** ([#106](https://github.com/DoubleGhosty/cool_fox/issues/106), [#111](https://github.com/DoubleGhosty/cool_fox/issues/111)).
-- **Fixed this week:** wrong sky and colours on a second start from the same cache ([#59](https://github.com/DoubleGhosty/cool_fox/issues/59)), the AMD shader compiler crash on RX 9070 XT ([#161](https://github.com/DoubleGhosty/cool_fox/issues/161)), the game's 30 s watchdog at world entry ([#80](https://github.com/DoubleGhosty/cool_fox/issues/80)), ~4 GB of video memory lost on Linux NVIDIA ([#140](https://github.com/DoubleGhosty/cool_fox/issues/140)), device losses on AMD RDNA 2 ([#139](https://github.com/DoubleGhosty/cool_fox/issues/139)), and twice the outdoor frame rate on AMD with renderer port 1 off ([#180](https://github.com/DoubleGhosty/cool_fox/issues/180)).
+- **Community Fixes & Verified Runs:** Recent closed issues resolved blockers across **NVIDIA 32-lane** (#129), **16 GB VRAM / 32 GB RAM** (#115), **Wine / Proton** (#114, #116), and **DXIL shader lowering** (#106, #111).
+- **Fixed this week:** wrong sky and colours on a second start from the same cache (#59), the AMD shader compiler crash on RX 9070 XT (#161), the game's 30 s watchdog at world entry (#80), ~4 GB of video memory lost on Linux NVIDIA (#140), device losses on AMD RDNA 2 (#139), and twice the outdoor frame rate on AMD with renderer port 1 off (#180).
 - **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` in an [issue](https://github.com/Hasusmogus/cool_fox/issues).
 
 ---
@@ -242,15 +246,15 @@ Additional performance switches:
 
 ## Community & Portwatch
 
-The [portwatch-vi.xyz](https://portwatch-vi.xyz/#top) tracker ranks compatibility layers by progress. As of November 2026, the leading open-source forks and their key techniques:
+The [portwatch-vi.xyz](https://portwatch-vi.xyz/#top) tracker ranks compatibility layers by progress. As of November 2026, the leading open-source forks and their key techniques (most of these repositories have since gone offline; the names are kept as credit):
 
 | Project | GPU Target | Techniques adopted here |
 |---|---|---|
-| [Belobug](https://github.com/Belobug/VIctory-Belobug-AMD) | AMD | PORT_CBV, PORT_CONSTANTS, PORT_GUARD, PORT_JOURNAL, ambient lighting, pipeline workers |
-| [Kelvaroq](https://github.com/stellarr-studio/kelvaroq) | NVIDIA | Unified memory layer, async present, mesh via amplification, changed-page queries |
-| [DexNom](https://github.com/DexNom/VIctory) | AMD | Ray tracing, sparse textures, parallel preludes, FSR 4.1.2 |
-| [fxceless/victory-fork](https://github.com/fxceless/victory-fork) | NVIDIA | Shader cleanup passes, levels on demand, lookup cache, async submit |
-| [avatarmanz](https://github.com/avatarmanz/VIctory-7900XTX) | AMD | Multi-threaded recording, renderer ports, frame record & replay |
+| Belobug | AMD | PORT_CBV, PORT_CONSTANTS, PORT_GUARD, PORT_JOURNAL, ambient lighting, pipeline workers |
+| Kelvaroq | NVIDIA | Unified memory layer, async present, mesh via amplification, changed-page queries |
+| DexNom | AMD | Ray tracing, sparse textures, parallel preludes, FSR 4.1.2 |
+| fxceless/victory-fork | NVIDIA | Shader cleanup passes, levels on demand, lookup cache, async submit |
+| avatarmanz | AMD | Multi-threaded recording, renderer ports, frame record & replay |
 
 Techniques from these projects not yet in `cool_fox` that are under investigation:
 - **Unified memory layer** (Kelvaroq): serve GPU lookups from game memory with no copy, reducing per-frame copies from >100 MB to <8 MB.
@@ -262,20 +266,20 @@ Techniques from these projects not yet in `cool_fox` that are under investigatio
 
 ## Credits & Upstream
 
-This repository builds on the work of many contributors across the VIctory ecosystem, preserving commit history and attribution:
+This repository builds on the work of many contributors across the VIctory ecosystem, preserving commit history and attribution. Projects named without a link were no longer reachable on GitHub on 2026-12-04:
 
 - **DoubleGhosty/cool_fox** and its contributors: the project this repository continues (its history up to 2026-12-01 is kept here).
 - **[dfmbrollins/victory-linux-nvidia](https://github.com/dfmbrollins/victory-linux-nvidia)**: the Linux and NVIDIA work merged here on 2026-11-28, and the launcher settings `scripts/play-proton.sh` follows.
-- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors: loader, HLE services, D3D12 backend, and shader recompiler.
-- **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**: base fork and upstream pull requests.
+- **VIctory** by Marvisak and contributors: loader, HLE services, D3D12 backend, and shader recompiler.
+- **fxceless/victory-fork**: base fork and upstream pull requests.
 - **codec-d / CGBJ**: `cool_fox` runtime and pareto residency architecture.
-- **[avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX)**: multi-threaded command list recording, framerate unlocking, and renderer ports.
-- **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes, cube gradients, sparse textures, and Wave64/DXIL passes.
-- **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**: ambient lighting, pipeline workers, and integer target blend protections.
-- **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**, **[myokex/victory-amd](https://github.com/myokex/victory-amd)**, **Geckomacabre**, and **cxy0072019-sketch**.
-- **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)** and its contributors: loader and shader fixes carried in #159, the relay, pipeline-library and allocation-failure fixes, exact float max/min/median rewrites and translator speed-ups, ported with their authors (2026-11-29).
+- **avatarmanz/VIctory-7900XTX**: multi-threaded command list recording, framerate unlocking, and renderer ports.
+- **DexNom/VIctory**: ray tracing fixes, cube gradients, sparse textures, and Wave64/DXIL passes.
+- **Belobug/VIctory-Belobug-AMD**: ambient lighting, pipeline workers, and integer target blend protections.
+- **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**, **myokex/victory-amd**, **Geckomacabre**, and **cxy0072019-sketch**.
+- **trustno1-coder/VIctory-NVIDIA** and its contributors: loader and shader fixes carried in #159, the relay, pipeline-library and allocation-failure fixes, exact float max/min/median rewrites and translator speed-ups, ported with their authors (2026-11-29).
 - **[Dathinel/victory-4gb](https://github.com/Dathinel/victory-4gb)**: the 4 GB measurements on an RTX 3050 Laptop, `-SkipRayWork` and its list of ray-tracing preparation passes (#113), copy-wait diagnostics (#112), and fixes carried in #159.
-- **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was studied as reference; no XCL code is included.
+- **XCL** (GPL-2.0-only) was studied as reference; no XCL code is included.
 
 ---
 
