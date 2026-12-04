@@ -1,41 +1,48 @@
-# cool_fox
+# cool_fox (Linux / Proton, NVIDIA)
 
-[![CI](https://github.com/DoubleGhosty/cool_fox/actions/workflows/ci.yml/badge.svg)](https://github.com/DoubleGhosty/cool_fox/actions/workflows/ci.yml)
+Experimental compatibility layer and shader translation runtime for Xbox Series (Scarlett / GDK) x64 executables on Direct3D 12. This repository develops and measures it on **Linux under Proton** with an **NVIDIA GeForce RTX 5060 (8 GB)**.
 
-Experimental compatibility layer and shader translation runtime for running Xbox Series (Scarlett / GDK) x64 executables natively on Windows D3D12 (AMD Radeon and NVIDIA GeForce).
+**An independent continuation.** The project began as a fork of `DoubleGhosty/cool_fox`, which is no longer online. Development goes on here on its own: there is no upstream to send changes to, and nothing here is released as a binary. The Windows launchers and instructions further down are kept from the original and are not tested here.
 
 > **Legal notice:** This repository contains no copyrighted game code, keys, assets, or executables. It does not provide or link to any third-party software, and does not instruct or encourage bypassing console protections. Use only with software you are legally entitled to run. All original code here is licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE) and [docs/asset-policy.md](docs/asset-policy.md)).
 
 ---
 
-## Quick Start (Prebuilt Release — Low-End & 4 GB VRAM Ready)
+## Where it stands (2026-12-04)
 
-No Rust toolchain or Visual Studio required on **Windows 11**. On **Windows 10** the prebuilt release does not run (its D3D12 has no shader model 6.6 bindless heaps): build from source with the Agility SDK instead, see [Build from Source](#build-from-source).
+Test machine: Fedora, Xeon W-1390P (8 cores), 62 GB RAM, RTX 5060 8 GB, GE-Proton11-14 with the wineserver patch of [docs/linux.md](docs/linux.md). Series S profile at 1080p, ray tracing off.
 
-1. Download `cool_fox-windows-x64.zip` from [**Releases**](https://github.com/DoubleGhosty/cool_fox/releases) and extract it.
-2. Copy `victory.example.toml` to `victory.toml` and set `game_dir` to your title folder (or set `VICTORY_GAME_DIR`).
-3. Run the launcher for your card's video memory:
-   - **4 GB:** `.\Play-VIctory-4GB.cmd` *(Series S profile, reduced card buffers)*
-   - **8 to 12 GB, NVIDIA or AMD:** `.\Play-VIctory.cmd`
-   - **16 GB and more, NVIDIA or AMD (new, feedback welcome):** `.\Play-VIctory-16GB.cmd`
-   - **AMD, 16 GB and more:** `.\Play-VIctory-AMD.cmd` also works (renderer port 5, recorded command lists and parallel submission on)
+| Scene | Frame time |
+|---|---|
+| Prologue, first rooms | 73–93 ms with the launcher's defaults; 64–71 ms with `VICTORY_FAST_CLAMPS=1` |
+| Prologue, the heavy cutscene (4,400–6,200 draws a frame) | 78–85 ms; 60–65 ms with `VICTORY_FAST_CLAMPS=1` |
+| Driving (5,200–8,900 draws a frame) | 120–155 ms, measured with a per-record check running, which is about the defaults' speed |
 
-   The first start after an update translates the shaders again, so loading takes longer once.
+- **The goal is a steady 30 fps.** It is not reached: the thread that prepares submissions and the card are each near 50 ms a frame in the prologue, and the driving scenes are heavier still.
+- **8 GB of card memory are full in the open world.** NVIDIA's driver then logs allocation failures, and after a session that ran through them the next start gets no D3D12 device until a reboot.
+- `VICTORY_FAST_CLAMPS=1` is opt-in: it clamps indirect draw records read in place in batches. A flicker of palms and trees was reported with it in one cutscene of the original project; `VICTORY_BATCH_VERIFY=1` reads every such record again before its draw and counts those that differ (none in the prologue and through that cutscene here; the look without the check is still being confirmed).
 
-> **Note:** Requires a Direct3D 12 GPU with **Shader Model 6.6 and Mesh Shaders** (older architectures without hardware Mesh Shaders, such as Polaris / RX 580, are not supported).
+## Quick start (Linux)
 
-### Verify the download
+There is no prebuilt release: build from source.
 
-The archive is built by GitHub Actions from this repository's source (`.github/workflows/release.yml`). You can check that what you downloaded is that build:
+1. What the PC needs, and how to build `victory.exe` with `cargo xwin`: [docs/linux.md](docs/linux.md).
+2. Start it with your own dump of the title:
 
-```powershell
-# 1. The checksum: compare with cool_fox-windows-x64.zip.sha256 on the release page.
-Get-FileHash .\cool_fox-windows-x64.zip -Algorithm SHA256
-# 2. GitHub's signed build provenance (needs the GitHub CLI, `gh`):
-gh attestation verify .\cool_fox-windows-x64.zip -R DoubleGhosty/cool_fox
-```
+   ```sh
+   VICTORY_GAME_DIR=~/Games/MyDump scripts/play-proton.sh
+   ```
+
+   The script sets the defaults measured on this machine; any `VICTORY_*` setting given in front of it wins. The first start translates the shaders and makes the pipelines, which takes a while.
+
+> **Note:** Requires a GPU with **Shader Model 6.6 and Mesh Shaders** through vkd3d-proton (on NVIDIA: the proprietary driver).
+
+Reports and questions: [issues](https://github.com/Hasusmogus/cool_fox/issues).
 
 ---
+
+*The sections below come from the original project's README. Issue numbers (#NNN) and links to `DoubleGhosty/cool_fox` in them refer to the original repository, which is no longer online; the Windows paths they describe are not tested here.*
+
 
 ## Measured Gains & Hardware Reports
 
@@ -44,7 +51,7 @@ gh attestation verify .\cool_fox-windows-x64.zip -R DoubleGhosty/cool_fox
 - **Renderer Ports (`PORT_GUARD` + `PORT_JOURNAL`):** Enabled by default in all launchers, saving **2–5 ms per frame** on tested GPUs (and **15–61 ms** RT stalls removed with `VICTORY_PORT_RT=1`).
 - **Community Fixes & Verified Runs:** Recent closed issues resolved blockers across **NVIDIA 32-lane** ([#129](https://github.com/DoubleGhosty/cool_fox/issues/129)), **16 GB VRAM / 32 GB RAM** ([#115](https://github.com/DoubleGhosty/cool_fox/issues/115)), **Wine / Proton** ([#114](https://github.com/DoubleGhosty/cool_fox/issues/114), [#116](https://github.com/DoubleGhosty/cool_fox/issues/116)), and **DXIL shader lowering** ([#106](https://github.com/DoubleGhosty/cool_fox/issues/106), [#111](https://github.com/DoubleGhosty/cool_fox/issues/111)).
 - **Fixed this week:** wrong sky and colours on a second start from the same cache ([#59](https://github.com/DoubleGhosty/cool_fox/issues/59)), the AMD shader compiler crash on RX 9070 XT ([#161](https://github.com/DoubleGhosty/cool_fox/issues/161)), the game's 30 s watchdog at world entry ([#80](https://github.com/DoubleGhosty/cool_fox/issues/80)), ~4 GB of video memory lost on Linux NVIDIA ([#140](https://github.com/DoubleGhosty/cool_fox/issues/140)), device losses on AMD RDNA 2 ([#139](https://github.com/DoubleGhosty/cool_fox/issues/139)), and twice the outdoor frame rate on AMD with renderer port 1 off ([#180](https://github.com/DoubleGhosty/cool_fox/issues/180)).
-- **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` via [**GPU Compatibility Report**](https://github.com/DoubleGhosty/cool_fox/issues/new?template=gpu-report.yml).
+- **Submit your results:** Running on a 4 GB, 8 GB, or 16 GB+ card? Share your FPS, frametime, and `logs\session-*.log` in an [issue](https://github.com/Hasusmogus/cool_fox/issues).
 
 ---
 
@@ -91,7 +98,7 @@ gh attestation verify .\cool_fox-windows-x64.zip -R DoubleGhosty/cool_fox
 ### Build from Source
 
 ```powershell
-git clone https://github.com/DoubleGhosty/cool_fox.git
+git clone https://github.com/Hasusmogus/cool_fox.git
 cd cool_fox
 cargo build --release --locked -p victory
 ```
@@ -257,6 +264,8 @@ Techniques from these projects not yet in `cool_fox` that are under investigatio
 
 This repository builds on the work of many contributors across the VIctory ecosystem, preserving commit history and attribution:
 
+- **DoubleGhosty/cool_fox** and its contributors: the project this repository continues (its history up to 2026-12-01 is kept here).
+- **[dfmbrollins/victory-linux-nvidia](https://github.com/dfmbrollins/victory-linux-nvidia)**: the Linux and NVIDIA work merged here on 2026-11-28, and the launcher settings `scripts/play-proton.sh` follows.
 - **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors: loader, HLE services, D3D12 backend, and shader recompiler.
 - **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**: base fork and upstream pull requests.
 - **codec-d / CGBJ**: `cool_fox` runtime and pareto residency architecture.
